@@ -72,20 +72,21 @@ String _history() {
 Future<void> _loadFonts() async {
   // Шрифты лежат в комплекте Flutter; где он установлен, говорит переменная FLUTTER_ROOT.
   final root = Platform.environment['FLUTTER_ROOT'] ?? r'C:\dev\flutter';
-  final dir = '$root\\bin\\cache\\artifacts\\material_fonts';
+  // Косая черта «/» понятна и Windows, и Linux с macOS.
+  final dir = '$root/bin/cache/artifacts/material_fonts';
   // «FlutterTest» — шрифт-заглушка, которым тесты рисуют текст без явно заданного шрифта (например, подписи
   // на кнопках). Подменяем и его, иначе такие подписи выходят сплошными прямоугольниками.
   for (final family in ['Roboto', 'FlutterTest']) {
     final loader = FontLoader(family);
     for (final name in ['roboto-light', 'roboto-regular', 'roboto-medium', 'roboto-bold', 'roboto-black']) {
-      final bytes = File('$dir\\$name.ttf').readAsBytesSync();
+      final bytes = File('$dir/$name.ttf').readAsBytesSync();
       loader.addFont(Future.value(ByteData.view(bytes.buffer)));
     }
     await loader.load();
   }
   // Шрифт значков в тестах сам не подгружается — без него вместо значков пустые квадраты.
   final icons = FontLoader('MaterialIcons')
-    ..addFont(Future.value(ByteData.view(File('$dir\\materialicons-regular.otf').readAsBytesSync().buffer)));
+    ..addFont(Future.value(ByteData.view(File('$dir/materialicons-regular.otf').readAsBytesSync().buffer)));
   await icons.load();
 }
 
@@ -174,7 +175,10 @@ Future<void> _ring(WidgetTester tester) async {
 }
 
 void main() {
-  setUpAll(_loadFonts);
+  // В обычном прогоне снимки пропускаются — тогда и шрифты грузить незачем.
+  setUpAll(() async {
+    if (_enabled) await _loadFonts();
+  });
 
   testWidgets('набор номера в четырёх стилях', (tester) async {
     for (final (style, theme) in [('emerald', 'light'), ('night', 'dark'), ('air', 'light'), ('sunset', 'light')]) {
