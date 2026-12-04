@@ -1,0 +1,31 @@
+# Автопроверка: после каждого коммита в main и в каждом запросе на слияние
+# гоняем тесты теми же командами, что в README (flutter pub get, flutter test).
+# Снимки экранов и проверка на стенде АТС в обычном прогоне пропускаются сами.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # последняя стабильная версия Flutter (нужна 3.50 или новее)
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Зависимости
+        run: flutter pub get
+
+      - name: Тесты
+        run: flutter test
