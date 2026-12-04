@@ -1,0 +1,10 @@
+# Dependabot раз в месяц проверяет версии действий GitHub в .github/workflows
+# и предлагает обновление запросом на слияние (тесты проверят его сами).
+# Библиотеки Dart сюда не включены намеренно: sip_ua закреплена на точной версии
+# (см. pubspec.yaml), обновлять её нужно вручную.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
