@@ -14,12 +14,13 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:sado/data/demo_data.dart';
-import 'package:sado/sip/call_engine.dart';
-import 'package:sado/sip/sip_engine.dart';
-import 'package:sado/state/account.dart';
-import 'package:sado/state/directory.dart';
-import 'package:sado/state/directory_io.dart';
+import 'package:sado/core/models/account.dart';
+import 'package:sado/core/models/contact.dart';
+import 'package:sado/features/contacts/state/directory_client.dart';
+import 'package:sado/features/contacts/state/directory_client_io.dart';
+import 'package:sado/features/contacts/state/directory_data.dart';
+import 'package:sado/sip/models/link_status.dart';
+import 'package:sado/sip/real/sip_engine.dart';
 
 void main() {
   final ws = Platform.environment['SADO_STAND_WS'];

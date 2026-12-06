@@ -1,206 +1,55 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 
-import '../data/demo_data.dart';
-import '../data/push_info.dart';
-import '../state/account.dart';
-
-/// Состояние связи с АТС.
-enum LinkState { offline, connecting, online, failed }
-
-/// Почему связь не установилась.
-enum LinkError {
-  /// Сервер ответил, но номер или пароль не подошли.
-  auth,
-
-  /// До сервера не достучались.
-  network,
-  other,
-}
-
-@immutable
-class LinkStatus {
-  const LinkStatus(this.state, [this.error]);
-
-  static const offline = LinkStatus(LinkState.offline);
-  static const connecting = LinkStatus(LinkState.connecting);
-  static const online = LinkStatus(LinkState.online);
-
-  final LinkState state;
-  final LinkError? error;
-
-  bool get isOnline => state == LinkState.online;
-
-  @override
-  bool operator ==(Object other) => other is LinkStatus && other.state == state && other.error == error;
-
-  @override
-  int get hashCode => Object.hash(state, error);
-
-  @override
-  String toString() => 'LinkStatus(${state.name}${error == null ? '' : ', ${error!.name}'})';
-}
-
-/// Оставляет в номере только то, что может быть номером или именем абонента на АТС: буквы, цифры и + * # . _ -.
-/// Всё остальное («@», «:», «;», пробелы, скобки) выбрасывается: иначе строка из контакта вида
-/// «100@чужой-сервер» превратилась бы в адрес на постороннем сервере.
-String dialTarget(String raw) => raw.replaceAll(RegExp(r'[^A-Za-z0-9+*#._-]'), '');
-
-enum CallPhase { incoming, outgoing, active }
-
-/// Куда может идти звук разговора.
-enum AudioKind { earpiece, speaker, bluetooth, wired }
-
-/// Одно из доступных устройств вывода звука.
-@immutable
-class AudioRoute {
-  const AudioRoute(this.kind, [this.label]);
-
-  final AudioKind kind;
-
-  /// Название от телефона (например, имя Bluetooth-гарнитуры); null — названия нет.
-  final String? label;
-
-  @override
-  bool operator ==(Object other) => other is AudioRoute && other.kind == kind && other.label == label;
-
-  @override
-  int get hashCode => Object.hash(kind, label);
-
-  @override
-  String toString() => 'AudioRoute(${kind.name}${label == null ? '' : ', $label'})';
-}
-
-/// Внешнее управление устройствами звука. Нужно, когда о звонке знает система звонков телефона: тогда она
-/// сама решает, куда идёт звук, и два «хозяина» (она и движок) мешали бы друг другу. Движок в этом случае
-/// берёт список устройств отсюда и сюда же передаёт выбор человека.
-abstract class AudioRouter implements Listenable {
-  /// Устройства, которые назвала система; null — сейчас она звуком не занимается, переключает сам движок.
-  List<AudioRoute>? get routes;
-
-  /// Куда звук идёт сейчас; null — система ещё не сказала.
-  AudioKind? get current;
-
-  /// Человек выбрал устройство.
-  void select(AudioKind kind);
-}
-
-@immutable
-class CallInfo {
-  const CallInfo({
-    required this.phase,
-    required this.number,
-    required this.incoming,
-    this.name,
-    this.since,
-    this.muted = false,
-    this.route = AudioKind.earpiece,
-    this.held = false,
-    this.secure = false,
-    this.id = 0,
-  });
-
-  /// Номер звонка внутри движка: отличает два одновременных звонка друг от друга
-  /// (по нему, например, история понимает, какой из них закончился). Не меняется за всю жизнь звонка.
-  final int id;
-
-  final CallPhase phase;
-  final String number;
-
-  /// Звонок пришёл нам (а не мы звоним). Не меняется, когда входящий становится разговором.
-  final bool incoming;
-  final String? name;
-
-  /// Когда начался разговор (для таймера); null, пока идёт вызов.
-  final DateTime? since;
-  final bool muted;
-  final bool held;
-
-  /// Куда сейчас идёт звук.
-  final AudioKind route;
-
-  /// Включена ли громкая связь (звук идёт в динамик). Остальное — в [route].
-  bool get speaker => route == AudioKind.speaker;
-
-  /// Звонок зашифрован целиком. Надпись «Защищённый звонок» показываем только при true.
-  final bool secure;
-
-  /// Тот же звонок, но с именем (подставляется из контактов).
-  CallInfo withName(String? value) => CallInfo(
-    phase: phase,
-    number: number,
-    incoming: incoming,
-    name: value,
-    since: since,
-    muted: muted,
-    route: route,
-    held: held,
-    secure: secure,
-    id: id,
-  );
-
-  /// [speaker] — короткий путь для «громкая связь вкл/выкл»: сводится к [route]; если задан и он, главнее [route].
-  CallInfo copyWith({CallPhase? phase, DateTime? since, bool? muted, bool? speaker, bool? held, AudioKind? route}) =>
-      CallInfo(
-        phase: phase ?? this.phase,
-        number: number,
-        incoming: incoming,
-        name: name,
-        since: since ?? this.since,
-        muted: muted ?? this.muted,
-        route: speaker != null ? (speaker ? AudioKind.speaker : AudioKind.earpiece) : (route ?? this.route),
-        held: held ?? this.held,
-        secure: secure,
-        id: id,
-      );
-
-  @override
-  bool operator ==(Object other) =>
-      other is CallInfo &&
-      other.phase == phase &&
-      other.number == number &&
-      other.incoming == incoming &&
-      other.name == name &&
-      other.since == since &&
-      other.muted == muted &&
-      other.route == route &&
-      other.held == held &&
-      other.secure == secure &&
-      other.id == id;
-
-  @override
-  int get hashCode => Object.hash(phase, number, incoming, name, since, muted, route, held, secure, id);
-}
-
-/// Почему звонок не состоялся — чтобы показать человеку понятную причину.
-/// [transfer] — АТС не соединила двух собеседников (см. [CallEngine.connectCalls]); оба звонка при этом остаются.
-enum CallFailure { busy, rejected, noAnswer, unavailable, micDenied, offline, other, transfer }
-
-/// Одно событие «звонок не удался». Отдельный объект, чтобы два одинаковых сбоя подряд
-/// не слиплись в один.
-class CallFailureEvent {
-  CallFailureEvent(this.kind);
-
-  final CallFailure kind;
-}
+import '../core/models/account.dart';
+import '../core/models/contact.dart';
+import '../core/models/push_info.dart';
+import 'audio_router.dart';
+import 'models/audio_route.dart';
+import 'models/call_failure.dart';
+import 'models/call_info.dart';
+import 'models/link_status.dart';
 
 /// Движок звонков. Экраны и состояние приложения знают только этот класс;
 /// что внутри — имитация или настоящий SIP — им всё равно.
 abstract class CallEngine {
   /// Связь с АТС.
-  final ValueNotifier<LinkStatus> link = ValueNotifier(LinkStatus.offline);
+  ValueListenable<LinkStatus> get link => linkState;
+
+  /// Сюда пишет сам движок; все остальные [link] только читают.
+  @protected
+  @visibleForTesting
+  final ValueNotifier<LinkStatus> linkState = ValueNotifier(LinkStatus.offline);
 
   /// Текущий звонок — тот, с которым сейчас разговариваем и к которому относятся все кнопки экрана; null — звонка нет.
-  final ValueNotifier<CallInfo?> call = ValueNotifier(null);
+  ValueListenable<CallInfo?> get call => callState;
+
+  /// Сюда пишет сам движок; все остальные [call] только читают.
+  @protected
+  @visibleForTesting
+  final ValueNotifier<CallInfo?> callState = ValueNotifier(null);
 
   /// Второй звонок рядом с текущим; null — его нет. Фаза [CallPhase.incoming] — звонит, пока идёт разговор
   /// («ожидает ответа»), [CallPhase.active] с `held: true` — разговор на удержании.
   ///
-  /// Порядок обновления важен: живой звонок не должен ни на миг пропадать из обоих полей сразу,
-  /// иначе история посчитает его законченным. Поэтому, когда текущий звонок кончается, а второй
-  /// занимает его место, движок сначала пишет второй в [call] и только потом очищает [other].
-  final ValueNotifier<CallInfo?> other = ValueNotifier(null);
+  /// Оба поля ([call] и [other]) движок меняет по очереди, двумя записями подряд, без пауз между ними.
+  /// Где это возможно, живой звонок при этом всё время виден хотя бы в одном поле: когда текущий звонок
+  /// кончается, а второй занимает его место, движок сначала пишет второй в [call] и только потом очищает [other];
+  /// при [consult] — сначала [other], потом [call].
+  ///
+  /// Когда звонки меняются местами ([swap], [acceptOther]), так не получается: между двумя записями тот, что был
+  /// текущим, на миг не числится ни в одном поле (а второй — в обоих). Поэтому тот, кто по этим полям решает
+  /// «звонок закончился» (журнал, запись разговора), должен смотреть на них, когда обе записи уже прошли —
+  /// например, в следующей микрозадаче, — и узнавать звонок по [CallInfo.id]. Иначе он посчитает живой звонок
+  /// законченным.
+  ValueListenable<CallInfo?> get other => otherState;
+
+  /// Сюда пишет сам движок; все остальные [other] только читают.
+  @protected
+  @visibleForTesting
+  final ValueNotifier<CallInfo?> otherState = ValueNotifier(null);
 
   int _lastCallId = 0;
 
@@ -209,7 +58,12 @@ abstract class CallEngine {
   int nextCallId() => ++_lastCallId;
 
   /// Устройства вывода звука, доступные сейчас (пусто, пока звонка нет или платформа их не назвала).
-  final ValueNotifier<List<AudioRoute>> routes = ValueNotifier(const []);
+  ValueListenable<List<AudioRoute>> get routes => routesState;
+
+  /// Сюда пишет сам движок; все остальные [routes] только читают.
+  @protected
+  @visibleForTesting
+  final ValueNotifier<List<AudioRoute>> routesState = ValueNotifier(const []);
 
   AudioRouter? _audioRouter;
 
@@ -230,7 +84,12 @@ abstract class CallEngine {
 
   /// Статусы номеров, за которыми просили следить ([watchPresence]): свободен, говорит или не в сети.
   /// Номера, про которые АТС ничего не сообщила, в словаре отсутствуют.
-  final ValueNotifier<Map<String, Presence>> presence = ValueNotifier(const {});
+  ValueListenable<Map<String, Presence>> get presence => presenceState;
+
+  /// Сюда пишет сам движок; все остальные [presence] только читают.
+  @protected
+  @visibleForTesting
+  final ValueNotifier<Map<String, Presence>> presenceState = ValueNotifier(const {});
 
   final StreamController<CallFailureEvent> _failures = StreamController.broadcast();
 
@@ -256,20 +115,30 @@ abstract class CallEngine {
   /// Во время звонка ничего не делает.
   Future<void> sleep() async {}
 
-  void dial(String number, {String? name});
+  /// [video] — видеозвонок: предлагаем собеседнику звук и видео. Если видео не примут, разговор идёт
+  /// со звуком, а [CallInfo.video] после ответа становится false.
+  void dial(String number, {String? name, bool video = false});
 
   void accept();
 
+  /// Положить трубку на текущем звонке (или отклонить неотвеченный входящий). Настоящий движок 0,7 с после того,
+  /// как на место ушедшего звонка встал второй, «Завершить» пропускает: двойной клик не кладёт и второй звонок.
   void hangUp();
 
   /// Отклонить входящий так, чтобы звонящий услышал «занято» (режим «Не беспокоить»).
   void reject();
 
-  /// Перевести собеседника на другой номер; наш звонок после этого завершается.
+  /// Перевести собеседника на другой номер; наш звонок после этого завершается. Без связи с АТС перевод
+  /// (и [connectCalls], [conference]) не начинается, а в [failures] приходит [CallFailure.offline].
   void transfer(String target);
 
   void setMuted(bool muted);
 
+  /// Удержать текущий разговор или вернуть его. С удержания текущего начинают и [acceptOther], [swap], [consult]:
+  /// если удержать сейчас нельзя (идёт другой обмен с АТС или связь с сервером восстанавливается), движок несколько
+  /// секунд пробует снова, пока звонки те же; так и не вышло — команда не выполняется, а в [failures] приходит
+  /// [CallFailure.other] ([CallFailure.offline], если связи так и нет). Снятие с удержания — так же, в том числе
+  /// когда удержанный сам возвращается на место ушедшего звонка.
   void setHeld(bool held);
 
   void setSpeaker(bool on);
@@ -277,7 +146,33 @@ abstract class CallEngine {
   /// Выбрать, куда выводить звук (из [routes]).
   void setRoute(AudioRoute route);
 
-  /// Донабор цифр во время разговора (например, в голосовом меню).
+  /// Разрешила ли АТС этому номеру видео. Пока нет, входящий звонок с видео принимается как обычный:
+  /// приложение работает с любыми АТС, и камеру без спроса включать нельзя.
+  bool videoAllowed = false;
+
+  /// Включить или выключить свою камеру в видеозвонке. Собеседник при выключенной видит чёрный экран.
+  void setCamera(bool on) {}
+
+  /// Переключить камеру: передняя или задняя.
+  void switchCamera() {}
+
+  /// Картинка видеозвонка: [local] — своя камера, иначе собеседник. Пока картинки нет — пустое место.
+  Widget buildVideo({required bool local}) => const SizedBox.expand();
+
+  /// Меняется, когда у видеозвонка появляется или пропадает картинка: по этому знаку экран
+  /// перестраивает [buildVideo].
+  ValueListenable<int> get videoRevision => videoRevisionState;
+
+  /// Сюда пишет сам движок; все остальные [videoRevision] только читают.
+  @protected
+  @visibleForTesting
+  final ValueNotifier<int> videoRevisionState = ValueNotifier(0);
+
+  /// Показать пробный входящий звонок, чтобы посмотреть экран. Умеет только имитация ([DemoEngine]);
+  /// настоящий движок входящие получает от АТС и эту просьбу пропускает.
+  void simulateIncoming({required String number, String? name}) {}
+
+  /// Донабор цифр во время разговора (например, в голосовом меню). В удержанный разговор не уходит.
   void sendDtmf(String tone);
 
   /// Ответить на второй звонок: текущий разговор уходит на удержание, второй становится текущим.
@@ -299,12 +194,22 @@ abstract class CallEngine {
   /// Соединить двух собеседников друг с другом (перевод с консультацией) и убрать оба звонка с этого телефона.
   /// Нужны два соединённых звонка: текущий и удержанный. Если АТС отказала, оба звонка остаются как были,
   /// а в [failures] приходит [CallFailure.transfer].
+  ///
+  /// «Завершить» ([hangUp]), пока АТС соединяет, кладёт трубку на текущем звонке; удержанный занимает его место
+  /// и остаётся на удержании до итога АТС: соединила — убирается и он, отказала — снимается с удержания,
+  /// а в [failures] приходит [CallFailure.transfer]. Положили трубку и на нём — звонков нет, сбоем это не считается.
   void connectCalls();
 
   /// Объединить оба разговора в конференцию: обоих собеседников АТС переводит во временную комнату
   /// с номером [room], после чего этот телефон звонит туда сам ([name] — подпись этого звонка).
   /// Нужны два соединённых звонка, как для [connectCalls]. Если АТС не перевела первого собеседника,
   /// оба звонка остаются как были, а в [failures] приходит [CallFailure.transfer].
+  ///
+  /// «Завершить» ([hangUp]) посреди объединения кладёт трубку на текущем звонке и отменяет вход в комнату:
+  /// второго собеседника туда не переводят, этот телефон туда не звонит (кого АТС уже перевела, остаётся в комнате
+  /// без нас), и сбоем это не считается. Если первого АТС перевести не смогла, удержанный возвращается в разговор,
+  /// а в [failures] приходит [CallFailure.transfer] — если только трубку не положили и на нём. Если же трубку
+  /// положил собеседник, объединение идёт дальше и телефон входит в комнату.
   void conference(String room, {String? name});
 
   /// Следить за статусами этих номеров (список заменяет прежний). Итог приходит в [presence].
@@ -315,11 +220,12 @@ abstract class CallEngine {
   void dispose() {
     _audioRouter?.removeListener(onAudioRouterChanged);
     _audioRouter = null;
-    _failures.close();
-    presence.dispose();
-    link.dispose();
-    call.dispose();
-    other.dispose();
-    routes.dispose();
+    unawaited(_failures.close());
+    presenceState.dispose();
+    linkState.dispose();
+    callState.dispose();
+    otherState.dispose();
+    routesState.dispose();
+    videoRevisionState.dispose();
   }
 }

@@ -15,14 +15,17 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:sado/app.dart';
-import 'package:sado/platform/call_keeper.dart';
+import 'package:sado/app/app.dart';
+import 'package:sado/features/calls/state/call_controller.dart';
+import 'package:sado/platform/noop_call_keeper.dart';
+import 'package:sado/platform/phone_providers.dart';
+import 'package:sado/session/engine_factory_provider.dart';
+import 'package:sado/session/password_store.dart';
 import 'package:sado/sip/demo_engine.dart';
-import 'package:sado/state/call.dart';
-import 'package:sado/state/password_store.dart';
-import 'package:sado/state/session.dart';
-import 'package:sado/state/settings.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fakes.dart';
+import 'support/pump_app.dart';
 
 const _enabled = bool.fromEnvironment('SADO_SHOTS');
 
@@ -71,14 +74,14 @@ String _history() {
 
 Future<void> _loadFonts() async {
   // Шрифты лежат в комплекте Flutter; где он установлен, говорит переменная FLUTTER_ROOT.
-  final root = Platform.environment['FLUTTER_ROOT'] ?? r'C:\dev\flutter';
-  // Косая черта «/» понятна и Windows, и Linux с macOS.
+  // Косая «/» понятна и Windows, и Linux (обратная «\» — только Windows).
+  final root = Platform.environment['FLUTTER_ROOT'] ?? 'C:/dev/flutter';
   final dir = '$root/bin/cache/artifacts/material_fonts';
   // «FlutterTest» — шрифт-заглушка, которым тесты рисуют текст без явно заданного шрифта (например, подписи
   // на кнопках). Подменяем и его, иначе такие подписи выходят сплошными прямоугольниками.
   for (final family in ['Roboto', 'FlutterTest']) {
     final loader = FontLoader(family);
-    for (final name in ['roboto-light', 'roboto-regular', 'roboto-medium', 'roboto-bold', 'roboto-black']) {
+    for (final name in ['Roboto-Light', 'Roboto-Regular', 'Roboto-Medium', 'Roboto-Bold', 'Roboto-Black']) {
       final bytes = File('$dir/$name.ttf').readAsBytesSync();
       loader.addFont(Future.value(ByteData.view(bytes.buffer)));
     }
@@ -86,7 +89,7 @@ Future<void> _loadFonts() async {
   }
   // Шрифт значков в тестах сам не подгружается — без него вместо значков пустые квадраты.
   final icons = FontLoader('MaterialIcons')
-    ..addFont(Future.value(ByteData.view(File('$dir/materialicons-regular.otf').readAsBytesSync().buffer)));
+    ..addFont(Future.value(ByteData.view(File('$dir/MaterialIcons-Regular.otf').readAsBytesSync().buffer)));
   await icons.load();
 }
 
@@ -111,15 +114,14 @@ Future<void> _start(WidgetTester tester, {required String style, required String
   await tester.pumpWidget(
     RepaintBoundary(
       key: _shotKey,
-      child: ProviderScope(
+      child: TestApp(
         key: UniqueKey(),
+        prefs: prefs,
         overrides: [
-          prefsProvider.overrideWithValue(prefs),
           passwordStoreProvider.overrideWithValue(MemoryPasswordStore('x')),
           engineFactoryProvider.overrideWithValue((_) => DemoEngine()),
           callKeeperProvider.overrideWithValue(_ShotKeeper()),
         ],
-        child: const SadoApp(),
       ),
     ),
   );
@@ -175,7 +177,7 @@ Future<void> _ring(WidgetTester tester) async {
 }
 
 void main() {
-  // В обычном прогоне снимки пропускаются — тогда и шрифты грузить незачем.
+  // Шрифты нужны только самим снимкам: когда снимки выключены, их не грузим (на сервере сборки их может не быть).
   setUpAll(() async {
     if (_enabled) await _loadFonts();
   });

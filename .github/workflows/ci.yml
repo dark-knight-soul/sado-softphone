@@ -1,31 +1,153 @@
-# Автопроверка: после каждого коммита в main и в каждом запросе на слияние
-# гоняем тесты теми же командами, что в README (flutter pub get, flutter test).
-# Снимки экранов и проверка на стенде АТС в обычном прогоне пропускаются сами.
+# Проверка каждого изменения: анализатор, формат кода, тесты Dart; сборка APK обеих сборок (foss и gms) и тесты
+# Kotlin; сборка веб-версии. Четыре задачи идут параллельно; красная любая — изменение сливать нельзя.
 name: CI
 
 on:
   push:
-    branches: [main]
   pull_request:
-  workflow_dispatch:
 
+# Только чтение кода: этой проверке нечего менять в репозитории.
 permissions:
   contents: read
 
+# Новый push в ту же ветку отменяет прогон, который ещё идёт по старому коду.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # Признак «запущено в CI». GitHub ставит его и сам, но на него смотрят тесты — пусть он будет задан явно.
+  CI: true
+  # Та же версия, что у разработчиков (см. README). Обновлять вместе с локальной.
+  FLUTTER_VERSION: 3.50.1
+
 jobs:
-  test:
+  check:
+    name: Анализатор, формат и тесты
     runs-on: ubuntu-latest
+    # Полный прогон тестов занимает несколько минут; запас — на медленную машину.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
-      # последняя стабильная версия Flutter (нужна 3.50 или новее)
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          # Кэш самого Flutter и пакетов pub между прогонами.
           cache: true
 
-      - name: Зависимости
-        run: flutter pub get
+      - run: flutter pub get
 
-      - name: Тесты
-        run: flutter test
+      # Любое замечание анализатора (даже «info») — красный прогон. Правила строгие (analysis_options.yaml):
+      # без неявного dynamic и без Future, которого никто не ждёт.
+      - run: flutter analyze
+
+      # Код уже отформатирован `dart format` (ширина строки — 120, задана в analysis_options.yaml): здесь только
+      # проверка, файлы не меняются. Проверяется весь код приложения и все тесты.
+      - name: Формат кода
+        run: dart format --output=none --set-exit-if-changed lib test
+
+      # Тесты вёрстки («помещается ли») рисуют настоящим Roboto из комплекта Flutter (bin/cache/artifacts/
+      # material_fonts, имена с большой буквы: Roboto-Regular.ttf — Linux, в отличие от Windows, различает
+      # регистр). Без шрифта эти тесты на сервере сборки падают нарочно; здесь — понятная проверка заранее.
+      - name: Шрифты Roboto для тестов вёрстки
+        run: ls -l "$(dirname "$(dirname "$(command -v flutter)")")/bin/cache/artifacts/material_fonts/Roboto-Regular.ttf"
+
+      # Тесты со стендом АТС и снимки экранов без своих переменных пропускаются сами.
+      - run: flutter test
+
+  android:
+    name: Сборка APK (foss, отладочная) и тесты Kotlin
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      # Сборке Android нужна Java 17 или новее (android/app/build.gradle.kts, Gradle 9.5); берём последнюю LTS —
+      # на ней же APK собирается у разработчика.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      # Кэш Gradle: зависимости и обёртка не скачиваются заново при каждом прогоне.
+      - uses: gradle/actions/setup-gradle@v6
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - run: flutter pub get
+
+      - run: flutter build apk --flavor foss --debug
+
+      # Тесты Kotlin (android/app/src/test/: разбор QR-кода). Обёртку Gradle (gradlew) и путь к Flutter
+      # (local.properties) в android/ кладёт сама сборка шагом выше — в репозитории их нет.
+      - name: Тесты Kotlin
+        working-directory: android
+        run: ./gradlew :app:testFossDebugUnitTest
+
+  android-gms:
+    name: Сборка APK (gms, отладочная, с ненастоящими настройками Firebase)
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - uses: gradle/actions/setup-gradle@v6
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - run: flutter pub get
+
+      # Сборке «gms» нужен google-services.json: из него android/app/build.gradle.kts сам (без плагина Google)
+      # берёт четыре значения — id приложения, номер и имя проекта, ключ — и кладёт их в строки ресурсов, а
+      # Push.kt их читает. Настоящего файла в репозитории нет и не будет; здесь — ненастоящий, только чтобы код
+      # сборки «gms» (Push.kt, Firebase) компилировался. Push в таком APK не работает, и его никто не публикует.
+      - name: Ненастоящий google-services.json
+        run: |
+          cat > android/app/google-services.json <<'EOF'
+          {
+            "project_info": {"project_number": "000000000000", "project_id": "sado-ci-not-real"},
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000",
+                  "android_client_info": {"package_name": "uz.sado.app"}
+                },
+                "api_key": [{"current_key": "ci-not-a-real-key"}]
+              }
+            ]
+          }
+          EOF
+
+      - run: flutter build apk --flavor gms --debug
+
+  web:
+    name: Сборка веб-версии
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+
+      - run: flutter pub get
+
+      - run: flutter build web --release

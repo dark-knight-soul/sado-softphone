@@ -30,6 +30,13 @@
                         сработает, только если АТС принимает звук на всех адресах, а не на одном сетевом
   SADO_STAND_ONLY       проверить только сценарии, в названии которых есть одно из слов (через запятую),
                         например «звук,запись»; регистрация выполняется всегда
+  SADO_STAND_VIDEO      проверить видеовызов на эхо-номер: 0 — АТС видео этому номеру не даёт (ждём, что
+                        звонок станет обычным разговором), 1 — даёт (ждём видео). Не задано — не проверяем
+  SADO_STAND_VIDEO_FROM номер, от имени которого позвонить нам с видео (ему видео на АТС должно быть
+                        разрешено): тогда проверяется ответ на входящий видеозвонок. Нужны ещё
+                        SADO_STAND_SIP — адрес обычного SIP по UDP, например 127.0.0.1:5060, и пароль
+                        этого номера: SADO_STAND_VIDEO_FROM_PASSWORD или …_PASSWORD_FILE. Звонящий на АТС
+                        не регистрируется, так что звонки настоящего владельца номера не перехватывает
   SADO_STAND_PUSH_HINT  поставьте 1, если АТС показывает коллегам «спящий» номер с адресом push как свободный
                         (тогда проверяется и это: статус номера во сне и после выключения режима)
 
@@ -55,6 +62,9 @@ import threading
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# Соседний файл со «звонящим»: при запуске с ключом -I папка скрипта сама в поиск не попадает.
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from sip_caller import VideoCaller  # noqa: E402  pylint: disable=wrong-import-position
 BUILD = os.path.join(ROOT, 'build', 'stand_check')
 SIP_UA_COPY = os.path.join(ROOT, 'build', 'stand_check_sip_ua')
 OVERRIDES = os.path.join(ROOT, 'pubspec_overrides.yaml')
@@ -138,7 +148,36 @@ def recording():
     return chr(10).join(found)
 
 
+VIDEO_FROM = os.environ.get('SADO_STAND_VIDEO_FROM', '')
+video_caller = None
+
+
+def video_password():
+    path = os.environ.get('SADO_STAND_VIDEO_FROM_PASSWORD_FILE')
+    if path:
+        with open(path, encoding='utf-8') as f:
+            return f.read().strip()
+    return env('SADO_STAND_VIDEO_FROM_PASSWORD')
+
+
+def video_stop():
+    global video_caller
+    if video_caller is not None:
+        video_caller.stop()
+        video_caller = None
+
+
+def ring_video():
+    """Позвонить на наш номер с предложением видео — от имени номера SADO_STAND_VIDEO_FROM."""
+    global video_caller
+    video_stop()
+    video_caller = VideoCaller(env('SADO_STAND_SIP'), VIDEO_FROM, video_password(), NUMBER)
+    video_caller.start()
+    return 'ok'
+
+
 def hangup_mine():
+    video_stop()
     for name in channels(True) + channels(False):
         asterisk('channel request hangup %s' % name)
     return 'ok'
@@ -162,6 +201,9 @@ COMMANDS = {
     'media': lambda: media(),
     # Идёт ли запись на каналах нашего номера (пусто — не идёт).
     'recording': lambda: recording(),
+    # Позвонить нам с видео и спросить «звонящего», что ему ответили.
+    'ring-video': ring_video,
+    'video-caller': lambda: video_caller.status() if video_caller is not None else '',
 }
 
 results = []
@@ -277,6 +319,8 @@ def build():
         'SADO_STAND_PUSH_HINT': os.environ.get('SADO_STAND_PUSH_HINT', ''),
         'SADO_STAND_CONFERENCE': os.environ.get('SADO_STAND_CONFERENCE', ''),
         'SADO_STAND_RECORD': os.environ.get('SADO_STAND_RECORD', ''),
+        'SADO_STAND_VIDEO': os.environ.get('SADO_STAND_VIDEO', ''),
+        'SADO_STAND_VIDEO_FROM': VIDEO_FROM,
         'SADO_STAND_MEDIA': os.environ.get('SADO_STAND_MEDIA', ''),
         'SADO_STAND_ONLY': os.environ.get('SADO_STAND_ONLY', ''),
     }
@@ -342,7 +386,8 @@ MEDIA_SCRIPT = r'''<script>
       var pc = connections[i];
       if (pc.signalingState === 'closed') continue;
       var line = 'ice=' + pc.iceConnectionState + ' соединение=' + pc.connectionState +
-          ' добавлено адресов 127.0.0.1: ' + (pc.sadoAdded || 0) + (pc.sadoError ? ' ошибка: ' + pc.sadoError : '');
+          ' добавлено адресов 127.0.0.1: ' + (pc.sadoAdded || 0) + (pc.sadoError ? ' ошибка: ' + pc.sadoError : '') +
+          ' видео в нашем предложении: ' + (/m=video [1-9]/.test((pc.localDescription || {}).sdp || '') ? 'да' : 'нет');
       try {
         var stats = await pc.getStats();
         var byId = {};
@@ -380,6 +425,10 @@ def add_media_script():
 
 
 def main():
+    if VIDEO_FROM:
+        # Чтобы не узнать о нехватке настроек посреди прогона.
+        env('SADO_STAND_SIP')
+        video_password()
     build()
     add_media_script()
     server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), Handler)

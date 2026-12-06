@@ -10,11 +10,14 @@ import 'dart:convert';
 import 'dart:js_interop';
 
 import 'package:flutter/widgets.dart';
-import 'package:sado/data/demo_data.dart';
-import 'package:sado/data/push_info.dart';
+import 'package:sado/core/models/account.dart';
+import 'package:sado/core/models/contact.dart';
+import 'package:sado/core/models/push_info.dart';
 import 'package:sado/sip/call_engine.dart';
-import 'package:sado/sip/sip_engine.dart';
-import 'package:sado/state/account.dart';
+import 'package:sado/sip/models/call_failure.dart';
+import 'package:sado/sip/models/call_info.dart';
+import 'package:sado/sip/models/link_status.dart';
+import 'package:sado/sip/real/sip_engine.dart';
 
 const _ws = String.fromEnvironment('SADO_STAND_WS');
 const _number = String.fromEnvironment('SADO_STAND_NUMBER');
@@ -33,6 +36,12 @@ const _record = String.fromEnvironment('SADO_STAND_RECORD');
 /// Проверять, что звук от страницы доходит до АТС. Включается и сам, когда проверяется запись: её код
 /// идёт тем же путём, что и звук.
 const _media = String.fromEnvironment('SADO_STAND_MEDIA') == '1' || _record != '';
+
+/// Видеовызов на эхо-номер: «0» — АТС видео не даёт, «1» — даёт; пусто — не проверяем.
+const _video = String.fromEnvironment('SADO_STAND_VIDEO');
+
+/// Номер, от имени которого помощник звонит нам с видео; пусто — входящий видеозвонок не проверяем.
+const _videoFrom = String.fromEnvironment('SADO_STAND_VIDEO_FROM');
 
 /// Проверять только сценарии, в названии которых есть одно из этих слов (через запятую); пусто — все.
 /// Регистрация выполняется всегда: без неё остальное не работает.
@@ -203,6 +212,98 @@ Future<void> _run() async {
       } on StateError catch (error) {
         throw StateError('${error.message}; звук в браузере: ${await _mediaState()}');
       }
+    });
+  }
+
+  if (_video != '') {
+    final expected = _video == '1';
+    await scenario(
+      expected
+          ? 'видеовызов: АТС принимает видео, звонок остаётся видеозвонком'
+          : 'видеовызов туда, где видео нет: звонок становится обычным разговором со звуком',
+      () async {
+        engine.dial(_echo, video: true);
+        if (engine.call.value?.video != true) throw StateError('вызов не помечен как видео');
+        await _until('видеовызов на $_echo стал разговором', () => active(engine.call.value));
+        // Итог согласования приходит сразу после ответа; ждём чуть дольше, чтобы не поймать промежуточное состояние.
+        await _pause(1500);
+        final c = engine.call.value;
+        if (c == null || c.phase != CallPhase.active) throw StateError('разговор не удержался');
+        // Видео должно было уйти в предложении — иначе проверка ничего не говорит (например, не открылась камера).
+        final media = await _mediaState();
+        if (!media.contains('видео в нашем предложении: да')) throw StateError('видео не было предложено: $media');
+        if (c.video != expected) throw StateError('признак видео: ${c.video}, ждали $expected');
+        engine.hangUp();
+        await _until('звонок завершён', () => engine.call.value == null);
+        if (failures.isNotEmpty) throw StateError('сбои: $failures');
+      },
+    );
+  }
+
+  if (_videoFrom != '') {
+    /// Входящий от «звонящего с видео» (его ведёт помощник) — до показа на экране.
+    Future<CallInfo> videoRing() async {
+      await _ask('ring-video');
+      try {
+        await _until('входящий показан', () => engine.call.value?.phase == CallPhase.incoming);
+      } on StateError catch (error) {
+        throw StateError('${error.message}; звонящий: ${(await _ask('video-caller')).replaceAll('\n', '; ')}');
+      }
+      return engine.call.value!;
+    }
+
+    /// Что ответили «звонящему» про видео (после того как он дождался ответа).
+    Future<String> callerAnswer() async {
+      await _untilAsk('звонящий получил ответ', 'video-caller', (r) => r.contains('состояние: разговор'));
+      return (await _ask('video-caller')).replaceAll('\n', '; ');
+    }
+
+    await scenario('входящий видеозвонок: отвечаем с камерой, звонящий получает согласие на видео', () async {
+      engine.videoAllowed = true;
+      final ringing = await videoRing();
+      if (!ringing.video) throw StateError('входящий с видео показан как обычный звонок');
+      engine.accept();
+      await _until('входящий стал разговором', () => active(engine.call.value));
+      await _pause(1000);
+      final c = engine.call.value;
+      if (c == null || c.phase != CallPhase.active) throw StateError('разговор не удержался');
+      if (!c.video || !c.camera) throw StateError('после ответа: видео ${c.video}, камера ${c.camera}');
+      final answer = await callerAnswer();
+      if (!answer.contains('видео в ответе: да')) throw StateError('звонящему видео не подтверждено: $answer');
+      // И потом АТС не должна передумать: повторное согласование без видео означало бы, что наш ответ не понят.
+      await _pause(3000);
+      final later = (await _ask('video-caller')).replaceAll('\n', '; ');
+      if (later.contains('видео убрано')) throw StateError('АТС убрала видео после ответа: $later');
+      if (engine.call.value?.video != true) throw StateError('видеозвонок стал обычным: $later');
+      if (!answer.contains('звук в ответе: да')) throw StateError('звонящему не подтверждён звук: $answer');
+      engine.hangUp();
+      await _until('звонок завершён', () => engine.call.value == null);
+      await _untilAsk('звонящий узнал о завершении', 'video-caller', (r) => r.contains('состояние: завершён'));
+      if (failures.isNotEmpty) throw StateError('сбои: $failures');
+    });
+
+    await scenario('входящий с видео, когда видео нам не разрешено: обычный разговор, от видео отказ', () async {
+      engine.videoAllowed = false;
+      final ringing = await videoRing();
+      if (ringing.video) throw StateError('входящий показан как видеозвонок, хотя видео не разрешено');
+      engine.accept();
+      await _until('входящий стал разговором', () => active(engine.call.value));
+      await _pause(1000);
+      final c = engine.call.value;
+      if (c == null || c.phase != CallPhase.active) throw StateError('разговор не удержался');
+      if (c.video || c.camera) throw StateError('после ответа: видео ${c.video}, камера ${c.camera}');
+      // От видео отказываемся в ответе; АТС сообщает об этом звонящему сразу или вторым шагом —
+      // заново договаривается с ним уже без видео. Иначе звонящий слал бы картинку, которую никто не видит.
+      await _untilAsk(
+        'звонящий узнал, что видео не будет',
+        'video-caller',
+        (r) => r.contains('видео в ответе: нет') || r.contains('видео убрано'),
+      );
+      final answer = await callerAnswer();
+      if (!answer.contains('звук в ответе: да')) throw StateError('звонящему не подтверждён звук: $answer');
+      engine.hangUp();
+      await _until('звонок завершён', () => engine.call.value == null);
+      if (failures.isNotEmpty) throw StateError('сбои: $failures');
     });
   }
 

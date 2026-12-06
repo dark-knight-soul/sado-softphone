@@ -216,10 +216,10 @@ port is 443.
 {
   "self": "1003",
   "entries": [
-    {"number": "1001", "name": "Anna Kim", "department": "Sales"},
+    {"number": "1001", "name": "Anna Kim", "department": "Sales", "video": true},
     {"number": "1010", "name": "Warehouse", "department": ""}
   ],
-  "features": {"conference": "*3", "conference_digits": 6, "record": null}
+  "features": {"conference": "*3", "conference_digits": 6, "record": null, "video": "vp8"}
 }
 ```
 
@@ -231,6 +231,10 @@ port is 443.
   may not record). With it, a **Record** button appears in a connected call; a tap sends the code as DTMF
   (RFC 2833), a second tap sends it again. The PBX does not report back, so the “Recording” mark shows what
   you pressed, not what the PBX did — listen for its confirmation tone.
+- `features.video` — the video codec the PBX relays for this extension (for example `"vp8"`; `null` when video is
+  not allowed), and `entries[].video` — whether that colleague may use video. A **video call** button appears on
+  the dial pad only when both are set for the dialled number. If the other side declines video, the call simply
+  continues as an audio call. *Not released yet: the video screen has not been tried on a phone.*
 - On `401` with credentials the app stops asking until the next sign-in; on `429` it waits 15 minutes.
 
 ## Privacy and security
@@ -238,11 +242,16 @@ port is 443.
 - The password is stored in the Android Keystore-backed secure storage, never in plain settings.
 - Call history and contacts stay on the phone and are excluded from cloud backups and device transfer.
 - The app has no analytics, crash reporting or advertising SDKs and contacts no server except your PBX.
+  The only exception is the **Check for updates** button in Settings: it asks GitHub for the latest release,
+  and only when you tap it.
+- The diagnostics log — the last 300 events and errors — lives only in the phone's memory: it is never sent
+  anywhere, never written to disk and is gone when the app is closed. It records where and when something failed,
+  the error type and the line of code, but not the error text; it holds no numbers, names, server addresses or
+  passwords, and scrubs anything that looks like one. Only you can pass it on to a developer: the **Copy log**
+  button under About puts it on the clipboard, and where you paste it and whom you send it to is up to you.
 - The company directory is requested from the PBX host over HTTPS. The extension password is sent there only
   after the server has identified itself as a SADO directory without credentials, and never over plain HTTP
   or after a redirect. The list is kept on the phone and erased when you sign out.
-  The only exception is the **Check for updates** button in Settings: it asks GitHub for the latest release,
-  and only when you tap it.
 - The phone's address book is read only if you turn that on, stays in memory and is never stored or sent anywhere.
 - The camera is used only by the QR scanner on the sign-in screen, while that screen is open. Frames are
   decoded on the phone and are never saved or sent anywhere; without the permission everything else still works.
@@ -255,10 +264,13 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
 ## Limitations
 
 - Android only. The Flutter code also builds for the web (preview) — iOS has not been set up.
-- No push notifications: the app keeps a light background connection to the PBX instead, so it needs
-  permission to run in the background.
+- The default `foss` build has no push notifications: the app keeps a light background connection to the PBX
+  instead, so it needs permission to run in the background. Push exists only in the `gms` build, as an
+  experimental mode (see [Build from source](#build-from-source)).
 - Two calls at most: a third incoming call gets “busy”.
-- No video. Calls are never recorded on the phone; the Record button only asks the PBX to record.
+- Video calls are not released: the video call button appears only when the PBX allows video (see
+  [Directory and PBX features](#directory-and-pbx-features)), and the video screen has not been tried on a phone.
+- Calls are never recorded on the phone; the Record button only asks the PBX to record.
 - Call waiting and transfers are checked against Asterisk behind Kamailio before each release (see
   `tool/stand_check`); other PBXes may behave differently — please report.
 - Your own contacts are local. The company directory and the Merge and Record buttons need the optional endpoint described
@@ -313,7 +325,29 @@ python tool/stand_check/run.py
 registration, calls, hold, call waiting, attended transfer and colleague status on a live PBX. It checks the SIP
 exchange, not the audio and not the Android code.
 
+GitHub Actions (`.github/workflows/ci.yml`) checks every push and pull request: the analyzer with strict rules
+(`analysis_options.yaml`: no implicit `dynamic`, no `Future` that nobody waits for), code formatting (`dart format`
+over all of `lib` and `test`), the tests, debug APK builds of both `foss` and `gms`, the Kotlin unit tests (`android/app/src/test/`) and the web build. In CI the
+`gms` build uses a placeholder `google-services.json` written by the workflow: it proves the push code compiles;
+push does not work in that APK.
+
 Code comments and commit messages are in Russian; issues and pull requests are welcome in English or Russian.
+
+## Code layout
+
+The code lives in `lib/` and is split into layers; a layer imports only what sits below it:
+
+- `core/` — models, theme, translations, shared widgets, settings, the diagnostics log;
+- `sip/` — the call engine: the `CallEngine` contract, the demo engine and real SIP;
+- `platform/` — the phone, behind narrow contracts: call service, call system, push, links, phone settings, address book;
+- `session/` — who is signed in and the link to the PBX;
+- `features/` — state (`state/`) and screens (`ui/`), one folder per app feature;
+- `app/` — app assembly: startup, background work, the root widget.
+
+Screens take ready-made state and never drive the engine; nothing below the screens uses Material; the demo mode
+gets stand-in implementations instead of `isDemo` checks all over the code. `test/architecture_test.dart` enforces
+the rules. How it fits together — layers, who may import what, background work, the demo mode, how to run the
+checks — is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (in Russian).
 
 ## Tech stack
 
