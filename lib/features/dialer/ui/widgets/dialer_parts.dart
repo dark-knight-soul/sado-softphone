@@ -161,6 +161,7 @@ class DialerBackspaceButton extends StatelessWidget {
       hidden: parts.empty,
       onTap: parts.onBackspace,
       onLongPress: parts.onClear,
+      longPressHint: S.of(context).eraseAll,
     );
   }
 }

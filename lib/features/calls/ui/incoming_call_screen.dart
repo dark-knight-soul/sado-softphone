@@ -9,6 +9,7 @@ import '../state/call_controller.dart';
 import '../state/ring_silenced_controller.dart';
 import 'widgets/answer_control.dart';
 import 'widgets/call_frame.dart';
+import 'widgets/call_screen_exit.dart';
 import 'widgets/incoming_layouts.dart';
 import 'widgets/silence_button.dart';
 
@@ -42,7 +43,10 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
   Widget build(BuildContext context) {
     final live = ref.watch(callProvider);
     // Звонок этого экрана — входящий, на который ещё не ответили. Если его больше нет, экран уходит.
-    final own = live != null && live.phase == CallPhase.incoming ? live : null;
+    // Переключатель уже гасит экран — своего звонка у него нет, даже если зазвонил новый входящий: тот
+    // достаётся новому экрану, а этот дорисовывает прежний.
+    final exiting = CallScreenExit.leavingOf(context);
+    final own = !exiting && live != null && live.phase == CallPhase.incoming ? live : null;
     final call = own ?? _shown;
     if (call == null) return const SizedBox.shrink();
     _shown = call;
@@ -79,8 +83,9 @@ class _IncomingCallScreenState extends ConsumerState<IncomingCallScreen> {
     final s = S.of(context);
     return CallFrame(
       palette: c,
-      // Озвучка экрана при появлении скажет «Входящий звонок: Анна».
-      semanticsLabel: s.incomingFrom(s.caller(call.name, call.number)),
+      // Озвучка экрана при появлении скажет «Входящий звонок: Анна», а с видео — «Входящий видеозвонок: Анна»
+      // (не просто «Видеозвонок», как экран уже идущего видеоразговора). Видимая подпись — прежняя, короткая.
+      semanticsLabel: s.incomingFrom(s.caller(call.name, call.number), video: call.video),
       gradient: c.incomingGradient,
       leaving: own == null,
       child: switch (layout) {

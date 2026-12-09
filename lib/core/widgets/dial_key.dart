@@ -13,6 +13,7 @@ class DialKey extends StatelessWidget {
     required this.size,
     required this.onTap,
     this.onLongPress,
+    this.longPressHint,
     this.letters,
     this.letters2,
     this.background,
@@ -48,6 +49,9 @@ class DialKey extends StatelessWidget {
   final double size;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+
+  /// Что сделает долгое нажатие — для озвучки («Нажмите дважды и удерживайте, чтобы …»); null — без подсказки.
+  final String? longPressHint;
 
   /// Подпись под цифрой. null — стиль без букв; пустая строка — буквы есть, но не у этой клавиши
   /// (место под них всё равно оставляем, чтобы цифры стояли на одной линии).
@@ -121,6 +125,7 @@ class DialKey extends StatelessWidget {
         // Для озвучки экрана: клавиша — кнопка.
         child: Semantics(
           button: true,
+          onLongPressHint: longPressHint,
           child: InkWell(
             onTap: () {
               unawaited(HapticFeedback.selectionClick());

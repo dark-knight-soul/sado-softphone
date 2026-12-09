@@ -73,6 +73,8 @@ class GeneralSection extends ConsumerWidget {
               // Пустая строка — «как в телефоне»: в Map нельзя удобно держать null-ключ с подписью.
               options: {'': s.langSystem, ...S.languageNames},
               selected: lang ?? '',
+              // Название языка озвучка читает на нём самом: «Deutsch» — немецким голосом.
+              localeOf: (code) => code.isEmpty ? null : Locale(code),
               onChanged: (v) => controller.setLang(v.isEmpty ? null : v),
             ),
           ],

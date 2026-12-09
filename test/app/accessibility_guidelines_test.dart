@@ -1,6 +1,6 @@
 // Правила доступности Flutter на основных экранах во всех стилях: вход, набор, история, контакты и окно
-// контакта, настройки, входящий, разговор с клавишами донабора, «Ещё», листами перевода и выбора звука, второй
-// звонок, два разговора (строка удержания) и видеозвонок.
+// контакта, настройки, входящий, разговор (и он же на удержании) с клавишами донабора, «Ещё», листами перевода
+// и выбора звука, второй звонок, два разговора (строка удержания) и видеозвонок.
 //
 //  - androidTapTargetGuideline — всё, что нажимается, не меньше 48×48 точек;
 //  - labeledTapTargetGuideline — у всего, что нажимается, есть название для озвучки;
@@ -16,6 +16,7 @@
 // проверка контраста идёт только на Windows; на сервере сборки (Linux) она пропускается с этой причиной.
 // Два других правила от отрисовки букв не зависят и проверяются везде.
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -127,15 +128,24 @@ Future<void> _walk(
   engine.accept();
   await settleFrames(tester);
   await _check(tester, at('разговор'), rules, out);
+  // «Ещё» есть только в раскладке «Материал»: там под ним удержание и перевод.
+  final hasMore = find.byKey(const Key('call.more')).evaluate().isNotEmpty;
+
+  // Удержание: под именем вместо таймера — «На удержании», тем же цветом и размером. Таймер правило не находит
+  // (для озвучки он «Идёт разговор», а на экране цифры), эту надпись находит — по ней и замеряется строка под именем.
+  if (hasMore) await tapAndSettle(tester, 'call.more');
+  await tapAndSettle(tester, 'call.hold');
+  expect(containerOf(tester).read(callProvider)!.held, isTrue, reason: at('удержание'));
+  await _check(tester, at('удержание'), rules, out);
+  await tapAndSettle(tester, 'call.hold');
+  if (hasMore) await tapAndSettle(tester, 'call.more');
 
   // Клавиши донабора.
   await tapAndSettle(tester, 'call.keypad');
   await _check(tester, at('клавиши'), rules, out);
   await tapAndSettle(tester, 'call.keypadClose');
 
-  // «Ещё» (есть только в раскладке «Материал»: там под ним удержание и перевод).
-  final more = find.byKey(const Key('call.more'));
-  if (more.evaluate().isNotEmpty) {
+  if (hasMore) {
     await tapAndSettle(tester, 'call.more');
     await _check(tester, at('ещё'), rules, out);
   }
@@ -144,7 +154,7 @@ Future<void> _walk(
   await tapAndSettle(tester, 'call.transfer');
   await _check(tester, at('перевод'), rules, out);
   await close(find.byKey(const Key('transfer.key.1')));
-  if (more.evaluate().isNotEmpty) await tapAndSettle(tester, 'call.more');
+  if (hasMore) await tapAndSettle(tester, 'call.more');
 
   // Лист «Куда выводить звук»: он открывается, когда подключена гарнитура (у имитации — Bluetooth).
   await tapAndSettle(tester, 'call.speaker');
@@ -227,21 +237,24 @@ Future<void> _walk(
 ///    по названию элемента, а надписи «Не беспокоить: Выключено» на экране нет — поэтому выбранный вариант
 ///    этих переключателей в замер больше не попадает (в «Закате» — 3,87). Тот же цвет по-прежнему
 ///    замеряется у переключателя «Все / Пропущенные» в истории и у кнопки «Войти» («Закат»: 3,87).
+///
+/// 09.12.2026: таймер для озвучки — «Идёт разговор» (время в значении), правило его не находит и не замеряет.
+/// Поэтому в обходе есть экран «удержание»: «На удержании» под именем — тот же цвет и размер, а подпись для
+/// озвучки совпадает с надписью. Замер: «Закат» — 2,48 (седьмое число); проходят «Изумруд» 4,66 и «Воздух» 4,53
+/// (светлые; числа выше 4,5 сняты строгим правилом AAA), остальные — не ниже 5,9. Таймер давал меньше (2,89;
+/// 2,84; 2,19; 3,0): у тонких цифр на снимке больше полутонов. Без снимка — отдельный тест, [_statusLineContrast].
 const _knownLowContrast = <String, List<double>>{
   'emerald/light: набор': [2.89],
   'emerald/light: история': [2.89, 2.89],
   'emerald/light: контакты': [2.89],
   'emerald/light: настройки, экран 1': [2.21, 2.89, 2.89],
   'emerald/light: настройки, экран 2': [2.89, 2.89],
-  'emerald/light: разговор': [2.89],
-  'emerald/light: клавиши': [2.89],
   'emerald/light: перевод': [4.21],
-  'emerald/light: второй звонок': [2.89],
-  'emerald/light: два разговора': [2.89],
   'emerald/light: видеозвонок': [4.26],
   'emerald/dark: видеозвонок': [4.26],
   'night/dark: входящий': [3.93],
   'night/dark: разговор': [3.93],
+  'night/dark: удержание': [3.93],
   'night/dark: клавиши': [3.93],
   'night/dark: второй звонок': [3.93],
   'night/dark: два разговора': [3.93],
@@ -251,11 +264,7 @@ const _knownLowContrast = <String, List<double>>{
   'air/light: контакты': [2.84],
   'air/light: настройки, экран 1': [3.93, 2.22, 2.84, 2.84],
   'air/light: настройки, экран 2': [3.93, 2.84, 2.84],
-  'air/light: разговор': [2.84],
-  'air/light: клавиши': [2.84],
   'air/light: перевод': [4.1],
-  'air/light: второй звонок': [2.84],
-  'air/light: два разговора': [2.84],
   'air/light: видеозвонок': [4.26],
   'air/dark: видеозвонок': [4.26],
   'sunset/light: вход': [3.87, 3.36, 3.36, 3.36],
@@ -266,16 +275,18 @@ const _knownLowContrast = <String, List<double>>{
   'sunset/light: настройки, экран 1': [2.1, 3.36, 2.81, 2.81, 3.36],
   'sunset/light: настройки, экран 2': [3.36, 3.36, 2.81, 2.81, 3.36],
   'sunset/light: входящий': [2.48, 2.48, 3.36],
-  'sunset/light: разговор': [2.48, 2.48, 2.19, 2.48, 2.48, 2.48, 2.48],
-  'sunset/light: клавиши': [2.48, 2.48, 2.19],
-  'sunset/light: второй звонок': [2.48, 2.48, 2.19, 2.48, 2.48, 2.48, 2.48],
-  'sunset/light: два разговора': [2.48, 2.48, 2.19, 2.48, 2.48, 2.48, 2.48],
+  'sunset/light: разговор': [2.48, 2.48, 2.48, 2.48, 2.48, 2.48],
+  'sunset/light: удержание': [2.48, 2.48, 2.48, 2.48, 2.48, 2.48, 2.48],
+  'sunset/light: клавиши': [2.48, 2.48],
+  'sunset/light: второй звонок': [2.48, 2.48, 2.48, 2.48, 2.48, 2.48],
+  'sunset/light: два разговора': [2.48, 2.48, 2.48, 2.48, 2.48, 2.48],
   'sunset/light: видеозвонок': [4.26],
   'sunset/dark: входящий': [2.48, 2.48, 3.36],
-  'sunset/dark: разговор': [2.48, 2.48, 2.19, 2.48, 2.48, 2.48, 2.48],
-  'sunset/dark: клавиши': [2.48, 2.48, 2.19],
-  'sunset/dark: второй звонок': [2.48, 2.48, 2.19, 2.48, 2.48, 2.48, 2.48],
-  'sunset/dark: два разговора': [2.48, 2.48, 2.19, 2.48, 2.48, 2.48, 2.48],
+  'sunset/dark: разговор': [2.48, 2.48, 2.48, 2.48, 2.48, 2.48],
+  'sunset/dark: удержание': [2.48, 2.48, 2.48, 2.48, 2.48, 2.48, 2.48],
+  'sunset/dark: клавиши': [2.48, 2.48],
+  'sunset/dark: второй звонок': [2.48, 2.48, 2.48, 2.48, 2.48, 2.48],
+  'sunset/dark: два разговора': [2.48, 2.48, 2.48, 2.48, 2.48, 2.48],
   'sunset/dark: видеозвонок': [4.26],
   'cupertino/light: вход': [2.92, 4.02, 3.6, 3.6, 3.6],
   'cupertino/light: набор': [2.92, 2.45, 3.26, 4.02, 3.26],
@@ -301,7 +312,6 @@ const _knownLowContrast = <String, List<double>>{
   ],
   'cupertino/light: входящий': [4.11, 4.39],
   'cupertino/light: перевод': [2.95],
-  'cupertino/light: второй звонок': [2.93],
   'cupertino/light: видеозвонок': [4.26],
   'cupertino/dark: вход': [3.65],
   'cupertino/dark: набор': [3.77],
@@ -311,25 +321,43 @@ const _knownLowContrast = <String, List<double>>{
   'cupertino/dark: настройки, экран 1': [3.77, 3.77],
   'cupertino/dark: настройки, экран 2': [3.77, 3.77],
   'cupertino/dark: входящий': [4.11, 4.39],
-  'cupertino/dark: второй звонок': [2.93],
   'cupertino/dark: видеозвонок': [4.26],
   'material/light: набор': [1.87],
   'material/light: настройки, экран 1': [2.22],
-  'material/light: разговор': [3.0],
-  'material/light: клавиши': [3.0],
-  'material/light: ещё': [3.0],
-  'material/light: второй звонок': [3.0],
-  'material/light: два разговора': [3.0],
   'material/light: видеозвонок': [4.26],
   'material/dark: набор': [3.72],
   'material/dark: видеозвонок': [4.26],
 };
 
+/// Контраст строки под именем на экране звонка («Вызов…», «На удержании», таймер) по самим цветам палитры:
+/// приглушённый текст звонка на фоне звонка, «стиль/тема» → отношение. Нужно 4,5: надпись в 16–17 точек —
+/// обычный текст. У фона с переходом цвета берём худший из его цветов. Цвета здесь не меняются, числа закреплены
+/// (снято 09.12.2026): поменяется цвет — тест покажет новое число. Не дотягивает только «Закат».
+const _statusLineContrast = <String, double>{
+  'emerald/light': 4.66,
+  'emerald/dark': 6.84,
+  'night/dark': 7.18,
+  'air/light': 4.53,
+  'air/dark': 7.09,
+  'sunset/light': 2.48,
+  'sunset/dark': 2.48,
+  'cupertino/light': 5.89,
+  'cupertino/dark': 5.89,
+  'material/light': 6.00,
+  'material/dark': 7.56,
+};
+
+/// Контраст двух непрозрачных цветов по WCAG: (светлее + 0,05) / (темнее + 0,05).
+double _contrast(Color a, Color b) {
+  final (la, lb) = (a.computeLuminance(), b.computeLuminance());
+  return (math.max(la, lb) + 0.05) / (math.min(la, lb) + 0.05);
+}
+
 /// Маленький телефон (как в small_screen_test.dart): 320×568, строка состояния сверху и три кнопки снизу.
 const _smallSize = Size(320, 568);
 const _smallBars = FakeViewPadding(top: 24, bottom: 48);
 
-/// Набор номера и лист перевода на маленьком экране в стиле [id]: там клавиши мельче всего.
+/// Набор номера, лист перевода и клавиши донабора на маленьком экране в стиле [id]: там клавиши мельче всего.
 Future<void> _walkSmall(WidgetTester tester, SadoStyleId id, List<_Finding> out) async {
   String at(String screen) => '${id.name} 320×568: $screen';
   const rules = {'размер': androidTapTargetGuideline};
@@ -340,11 +368,12 @@ Future<void> _walkSmall(WidgetTester tester, SadoStyleId id, List<_Finding> out)
   await settleFrames(tester);
   await tapAndSettle(tester, 'tab.${AppTab.dial.index}');
   await _check(tester, at('набор'), rules, out);
-  // С набранным номером: появляются «стереть», а в «Материале» — ещё и «Новый контакт».
-  for (final d in '1002'.split('')) {
+  // С набранным незнакомым номером: появляются «стереть», а в «Материале» — ещё и «Новый контакт».
+  for (final d in '905550122'.split('')) {
     await tester.tap(find.byKey(Key('key.$d')));
   }
   await settleFrames(tester);
+  if (styleOf(tester).numberInSheet) expect(find.byKey(const Key('dialer.saveContact')), findsOneWidget);
   await _check(tester, at('набор с номером'), rules, out);
 
   await tester.tap(find.byKey(const Key('dialer.call')));
@@ -358,12 +387,54 @@ Future<void> _walkSmall(WidgetTester tester, SadoStyleId id, List<_Finding> out)
   await _check(tester, at('перевод с номером'), rules, out);
   Navigator.of(tester.element(find.byKey(const Key('transfer.key.1')))).pop();
   await settleFrames(tester);
-  engine.hangUp();
+
+  // Клавиши донабора, когда места меньше всего: под именем кнопка записи, потом ещё и строка второго звонка. Раньше
+  // клавиши и «Скрыть клавиши» здесь уменьшались целиком (до 28 точек); теперь уступают просветы, строка тонов и имя.
+  containerOf(tester).read(pbxFeaturesProvider.notifier).set(const PbxFeatures(recordCode: '*1'));
+  await settleFrames(tester);
+  expect(find.byKey(const Key('call.record')), findsOneWidget, reason: at('кнопка записи'));
+  await tapAndSettle(tester, 'call.keypad');
+  await _check(tester, at('клавиши донабора с записью'), rules, out);
+  await tapAndSettle(tester, 'call.keypadClose');
+  engine.simulateIncoming(number: '1020', name: 'Вера Пак');
+  await settleFrames(tester);
+  await tapAndSettle(tester, 'call.waiting.accept');
+  expect(find.byKey(const Key('call.other')), findsOneWidget, reason: at('два звонка'));
+  await tapAndSettle(tester, 'call.keypad');
+  await _check(tester, at('клавиши донабора, запись и два звонка'), rules, out);
+  await tapAndSettle(tester, 'call.keypadClose');
+  for (var i = 0; i < 3 && containerOf(tester).read(callProvider) != null; i++) {
+    engine.hangUp();
+    await settleFrames(tester);
+  }
+  containerOf(tester).read(pbxFeaturesProvider.notifier).set(PbxFeatures.none);
   await settleFrames(tester);
 }
 
 void main() {
-  testWidgets('маленький экран 320×568: клавиши набора и листа перевода нажимаются не меньше чем на 48×48', (
+  // Без снимка экрана, только по цветам — поэтому идёт на любой системе, и на сервере сборки (Linux) тоже.
+  test('строка под именем на экране звонка: контраст приглушённого текста к фону, все стили и темы', () {
+    final ratios = <String, double>{};
+    for (final id in SadoStyleId.values) {
+      final spec = styleSpecOf(id);
+      for (final (mode, palette) in [(AppThemeMode.light, spec.light), (AppThemeMode.dark, spec.dark)]) {
+        // У «Ночи» светлая и тёмная палитры — одна и та же: как и в замере по снимку, только тёмная.
+        if (mode == AppThemeMode.light && identical(spec.light, spec.dark)) continue;
+        final c = palette.call;
+        // Полупрозрачный цвет текста (у «Купертино») сначала смешиваем с фоном под ним.
+        ratios['${id.name}/${mode.name}'] = [
+          for (final back in c.gradient ?? [c.bg]) _contrast(Color.alphaBlend(c.muted, back), back),
+        ].reduce(math.min);
+      }
+    }
+    final text = [for (final e in ratios.entries) "  '${e.key}': ${e.value.toStringAsFixed(2)},"].join('\n');
+    expect(ratios.keys, _statusLineContrast.keys, reason: 'сейчас:\n$text');
+    for (final e in _statusLineContrast.entries) {
+      expect(ratios[e.key], closeTo(e.value, 0.005), reason: '${e.key}\nсейчас:\n$text');
+    }
+  });
+
+  testWidgets('маленький экран 320×568: клавиши набора, перевода и донабора нажимаются не меньше чем на 48×48', (
     tester,
   ) async {
     // С настоящим шрифтом, как в small_screen_test.dart: от высоты строк зависит, сколько места достаётся клавишам.

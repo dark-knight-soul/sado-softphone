@@ -51,8 +51,6 @@ class _Tr extends S {
   @override
   String get historyOutgoing => 'Giden';
   @override
-  String get historyMissed => 'Cevapsız';
-  @override
   String minutes(int n) => '$n dk';
   @override
   String get yesterday => 'dün';
@@ -78,6 +76,12 @@ class _Tr extends S {
 
   @override
   String get incomingCall => 'Gelen arama';
+  @override
+  String get incomingVideoCall => 'Gelen görüntülü arama';
+  @override
+  String get outgoingCall => 'Aranıyor';
+  @override
+  String get outgoingVideoCall => 'Görüntülü aranıyor';
   @override
   String get unknownCaller => 'Bilinmeyen numara';
   @override
@@ -377,6 +381,12 @@ class _Tr extends S {
   String get switchOff => "Kapalı";
   @override
   String get backspace => "Sil";
+  @override
+  String get eraseAll => "Tümünü sil";
+  @override
+  String get typePlus => "+ yaz";
+  @override
+  String get fillLastNumber => "Son numarayı getir";
   @override
   String get showPassword => "Şifreyi göster";
   @override

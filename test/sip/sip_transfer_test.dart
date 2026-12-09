@@ -208,7 +208,7 @@ void main() {
         drop: (_) {},
         resume: (_) {},
         dial: (_, {name, required route}) {},
-        // Движок ещё не узнал об обрыве: REFER всё-таки отправляется.
+        // Сокет считается живым, а отправка всё равно не удалась (умер прямо в этот миг): REFER уходит в библиотеку.
         connected: () => true,
         failed: failures.add,
         done: () {},
@@ -220,6 +220,51 @@ void main() {
       expect(transfer.busy, isFalse);
       expect(failures, [CallFailure.transfer]);
       expect(call.session.refers, hasLength(1));
+      transfer.close();
+    });
+
+    test('REFER при оборванном сокете не отправляется: сразу «нет связи», 15 секунд не ждём', () async {
+      final helper = FakeHelper();
+      final first = FakeCall(helper, 'out-1', sip.Direction.outgoing, '1002');
+      final second = FakeCall(helper, 'in-2', sip.Direction.incoming, '1005');
+      first.session.established = true;
+      second.session.established = true;
+      sip.Call? parked = first;
+      final other = ValueNotifier<CallInfo?>(
+        const CallInfo(phase: CallPhase.active, number: '1002', incoming: false, held: true),
+      );
+      final failures = <CallFailure>[];
+      var dials = 0;
+      final transfer = SipTransfer(
+        call: ValueNotifier<CallInfo?>(
+          CallInfo(phase: CallPhase.active, number: '1005', incoming: true, since: DateTime(2026)),
+        ),
+        other: other,
+        current: () => second,
+        held: () => parked,
+        // Движок убирает переведённый удержанный звонок.
+        drop: (legs) {
+          if (!legs.contains(parked)) return;
+          parked = null;
+          other.value = null;
+        },
+        resume: (_) {},
+        dial: (_, {name, required route}) => dials++,
+        connected: () => helper.transportUp,
+        failed: failures.add,
+        done: () {},
+      );
+
+      // Первого АТС перевела в комнату, и тут же оборвался сокет — второй REFER ушёл бы в мёртвый сокет.
+      transfer.conference('8100');
+      first.session.referAccepted();
+      helper.transport(sip.TransportStateEnum.DISCONNECTED);
+      await pumpEventQueue();
+      // Библиотеку не звали: она отказала бы прямо внутри refer(), а подписку на ход перевода оставила бы висеть.
+      expect(second.session.refers, isEmpty);
+      expect(failures, [CallFailure.offline]);
+      expect(transfer.busy, isFalse);
+      expect(dials, 0, reason: 'второй не в комнате — сами туда не идём');
       transfer.close();
     });
   });
@@ -274,10 +319,11 @@ void main() {
       legs.held.log.clear();
       legs.current.log.clear();
       rig.engine.connectCalls();
-      legs.held.session.ended = true;
-      legs.current.session.ended = true;
 
       legs.held.session.referAccepted();
+      // АТС закрыла оба разговора раньше, чем движок разобрал её итог: событий о конце до него ещё не дошло.
+      legs.held.session.ended = true;
+      legs.current.session.ended = true;
       await tester.pump();
       expect(rig.call, isNull);
       expect(rig.other, isNull);
@@ -443,25 +489,6 @@ void main() {
       expect(rig.call, isNull);
       expect(rig.other, isNull);
       expect(rig.failures, isEmpty);
-    });
-
-    engineTest('удержанный, по которому ушёл REFER, положил трубку — не ждём 15 секунд, сбой сразу', (
-      tester,
-      rig,
-    ) async {
-      await rig.online();
-      final legs = await rig.twoCalls(tester);
-      legs.current.log.clear();
-      rig.engine.connectCalls();
-
-      rig.helper.end(legs.held);
-      await tester.pump();
-      expect(rig.failures, [CallFailure.transfer]);
-      expect(rig.call?.number, '1005');
-      expect(rig.other, isNull);
-      // Разговор с текущим продолжается, и его кнопки работают сразу.
-      rig.engine.setHeld(true);
-      expect(legs.current.log, ['hold']);
     });
 
     engineTest('«Завершить», пока АТС соединяет: удержанный занимает место текущего, после отказа АТС — в разговор', (
@@ -857,10 +884,11 @@ void main() {
       rig.engine.conference('8100');
       legs.held.session.referAccepted();
       await tester.pump();
-      rig.helper.transport(sip.TransportStateEnum.DISCONNECTED);
       rig.platform.calls.clear();
 
+      // Второго АТС перевела, и тут же оборвался сокет: звонить в комнату не через что.
       legs.current.session.referAccepted();
+      rig.helper.transport(sip.TransportStateEnum.DISCONNECTED);
       await tester.pump();
       expect(rig.call, isNull);
       expect(rig.failures, [CallFailure.offline]);
@@ -1010,21 +1038,6 @@ void main() {
       expect(rig.failures, isEmpty);
     });
 
-    engineTest('удержанный положил трубку, пока АТС переводила его в комнату, — сбой сразу, второй разговор цел', (
-      tester,
-      rig,
-    ) async {
-      await rig.online();
-      final legs = await rig.twoCalls(tester);
-      rig.engine.conference('8100');
-      rig.helper.end(legs.held);
-      await tester.pump();
-      expect(rig.failures, [CallFailure.transfer]);
-      expect(rig.call?.number, '1005');
-      expect(rig.other, isNull);
-      expect(legs.current.session.refers, isEmpty, reason: 'второго в пустую комнату не отправляем');
-    });
-
     engineTest('пока идёт объединение, «Соединить» и повторное «Объединить» недоступны', (tester, rig) async {
       await rig.online();
       final legs = await rig.twoCalls(tester);
@@ -1063,13 +1076,233 @@ void main() {
       rig.engine.conference('8100');
       legs.held.session.referAccepted();
       await tester.pump();
-      rig.helper.transport(sip.TransportStateEnum.DISCONNECTED);
+      // Второго АТС перевела, и тут же оборвался сокет. До 202 обрыв сорвал бы сам перевод
+      // (см. «сокет оборвался, пока АТС не ответила на REFER»).
       legs.current.session.referAccepted();
+      rig.helper.transport(sip.TransportStateEnum.DISCONNECTED);
       await tester.pump();
       expect(rig.call, isNull);
       expect(rig.failures, [CallFailure.offline]);
     });
   });
+
+  // 202 — АТС взялась; если после этого она сама закрыла нашу ветку (BYE), перевод состоялся, а NOTIFY 200 может
+  // прийти позже (библиотека ответит на него 481). Итог не должен зависеть от того, что пришло раньше. Отказ приходит
+  // как 202 и NOTIFY с ошибкой, без BYE. А BYE без 202 — это собеседник ушёл сам: перевода нет. Те же сценарии —
+  // на обычной и на медленной АТС (ответы на удержание приходят не сразу).
+  for (final (pbx, delay) in <(String, Duration?)>[
+    ('АТС отвечает сразу', null),
+    ('медленная АТС', const Duration(milliseconds: 1200)),
+  ]) {
+    group('порядок ответов АТС на REFER — $pbx', () {
+      engineTest('«Перевести» при одном звонке: 202, потом BYE раньше NOTIFY 200 — перевод удался, сбоя нет', (
+        tester,
+        rig,
+      ) async {
+        await rig.online();
+        final call = await rig.talkOut(tester);
+        rig.engine.transfer('1003');
+
+        call.session.referRequestAccepted();
+        rig.helper.end(call);
+        await tester.pump();
+        expect(rig.call, isNull);
+        expect(rig.other, isNull);
+        expect(call.log, ['refer:1003'], reason: 'трубку положила АТС — свой BYE не шлём');
+        expect(rig.failures, isEmpty);
+        expect(rig.engine.routes.value, isEmpty, reason: 'звонков нет — звук отпущен');
+
+        // Запоздавший NOTIFY 200 библиотека отвергла (481) — ждать нечего, сбоя нет и через 15 секунд.
+        call.session.referAccepted();
+        await tester.pump(const Duration(seconds: 16));
+        expect(rig.failures, isEmpty);
+
+        // Отметка «идёт перевод» снята: следующий разговор можно переводить сразу.
+        final next = await rig.talkOut(tester, '1004');
+        rig.engine.transfer('1005');
+        expect(next.session.refers.single.$1, '1005');
+      }, reofferDelay: delay);
+
+      engineTest('«Перевести»: 202, потом BYE раньше NOTIFY 200 — перевод удался, удержанный возвращается', (
+        tester,
+        rig,
+      ) async {
+        await rig.online();
+        final legs = await rig.twoCalls(tester);
+        legs.held.log.clear();
+        rig.engine.transfer('1003');
+
+        legs.current.session.referRequestAccepted();
+        rig.helper.end(legs.current);
+        await tester.pump(const Duration(seconds: 2));
+        expect(rig.call?.number, '1002');
+        expect(rig.call?.held, isFalse);
+        expect(legs.held.log, ['unhold']);
+        expect(rig.failures, isEmpty);
+
+        // Запоздавший NOTIFY 200 библиотека отвергла (481) — ждать нечего, сбоя нет и через 15 секунд.
+        legs.current.session.referAccepted();
+        await tester.pump(const Duration(seconds: 16));
+        expect(rig.failures, isEmpty);
+      }, reofferDelay: delay);
+
+      engineTest('«Соединить»: NOTIFY 200 раньше BYE — оба звонка убраны, сбоя нет', (tester, rig) async {
+        await rig.online();
+        final legs = await rig.twoCalls(tester);
+        legs.held.log.clear();
+        rig.engine.connectCalls();
+
+        legs.held.session.referRequestAccepted();
+        legs.held.session.referAccepted();
+        await tester.pump();
+        expect(rig.call, isNull);
+        expect(rig.other, isNull);
+        expect(legs.held.log, isNot(contains('unhold')));
+        expect(legs.current.log, contains('terminate'));
+        expect(rig.failures, isEmpty);
+        expect(rig.engine.routes.value, isEmpty);
+      }, reofferDelay: delay);
+
+      engineTest('«Соединить»: 202, потом BYE на удержанный раньше NOTIFY 200 — соединили, сбоя нет', (
+        tester,
+        rig,
+      ) async {
+        await rig.online();
+        final legs = await rig.twoCalls(tester);
+        legs.held.log.clear();
+        legs.current.log.clear();
+        rig.engine.connectCalls();
+
+        legs.held.session.referRequestAccepted();
+        rig.helper.end(legs.held);
+        expect(rig.other, isNull);
+        await tester.pump();
+        // Раньше здесь был «Не удалось соединить», а разговор с текущим оставался на экране.
+        expect(rig.call, isNull);
+        expect(rig.other, isNull);
+        expect(legs.current.log, ['terminate']);
+        expect(legs.held.log, ['refer:sip:1005@pbx.test'], reason: 'удержанный закрыла АТС — трубку на нём не кладём');
+        expect(rig.failures, isEmpty);
+        expect(rig.engine.routes.value, isEmpty);
+
+        legs.held.session.referAccepted();
+        await tester.pump(const Duration(seconds: 16));
+        expect(rig.failures, isEmpty);
+      }, reofferDelay: delay);
+
+      engineTest('«Соединить»: 202, потом BYE сначала на текущий, потом на удержанный — соединили, сбоя нет', (
+        tester,
+        rig,
+      ) async {
+        await rig.online();
+        final legs = await rig.twoCalls(tester);
+        legs.held.log.clear();
+        rig.engine.connectCalls();
+
+        legs.held.session.referRequestAccepted();
+        rig.helper.end(legs.current);
+        expect(rig.call?.number, '1002');
+        expect(rig.call?.held, isTrue, reason: 'его сейчас переводят — с удержания не снимаем');
+        rig.helper.end(legs.held);
+        await tester.pump(const Duration(seconds: 2));
+        expect(rig.call, isNull);
+        expect(legs.held.log, ['refer:sip:1005@pbx.test'], reason: 'не «оживляли» перед концом и трубку не клали');
+        expect(rig.failures, isEmpty);
+      }, reofferDelay: delay);
+
+      engineTest('«Соединить»: удержанный положил трубку до 202 — перевода нет, сбой сразу, 15 секунд не ждём', (
+        tester,
+        rig,
+      ) async {
+        await rig.online();
+        final legs = await rig.twoCalls(tester);
+        legs.current.log.clear();
+        rig.engine.connectCalls();
+
+        rig.helper.end(legs.held);
+        await tester.pump();
+        expect(rig.failures, [CallFailure.transfer]);
+        expect(rig.call?.number, '1005');
+        expect(rig.other, isNull);
+        // Разговор с текущим продолжается, и его кнопки работают сразу.
+        rig.engine.setHeld(true);
+        expect(legs.current.log, ['hold']);
+      }, reofferDelay: delay);
+
+      engineTest('«Объединить»: NOTIFY 200 раньше BYE на обоих шагах — входим в комнату', (tester, rig) async {
+        await rig.online();
+        final legs = await rig.twoCalls(tester);
+        rig.engine.conference('8100');
+
+        legs.held.session.referRequestAccepted();
+        legs.held.session.referAccepted();
+        await tester.pump();
+        expect(legs.current.session.refers.single.$1, '8100');
+        legs.current.session.referRequestAccepted();
+        legs.current.session.referAccepted();
+        await tester.pump();
+        expect(rig.call?.phase, CallPhase.outgoing);
+        expect(rig.call?.number, '8100');
+        expect(rig.helper.dials, hasLength(2));
+        expect(rig.failures, isEmpty);
+      }, reofferDelay: delay);
+
+      engineTest('«Объединить»: 202, потом BYE раньше NOTIFY 200 на обоих шагах — входим в комнату', (
+        tester,
+        rig,
+      ) async {
+        await rig.online();
+        final legs = await rig.twoCalls(tester);
+        legs.held.log.clear();
+        legs.current.log.clear();
+        rig.engine.conference('8100');
+
+        legs.held.session.referRequestAccepted();
+        rig.helper.end(legs.held);
+        await tester.pump();
+        // Раньше объединение здесь срывалось: «Не удалось», второго в комнату не переводили.
+        expect(rig.other, isNull);
+        expect(rig.call?.number, '1005');
+        expect(legs.current.session.refers.single.$1, '8100');
+        expect(rig.failures, isEmpty);
+
+        legs.current.session.referRequestAccepted();
+        rig.helper.end(legs.current);
+        await tester.pump();
+        expect(rig.call?.phase, CallPhase.outgoing);
+        expect(rig.call?.number, '8100');
+        expect(rig.helper.dials, hasLength(2));
+        expect(legs.held.log, ['refer:8100'], reason: 'обе трубки положила АТС');
+        expect(legs.current.log, ['refer:8100']);
+        expect(rig.failures, isEmpty);
+
+        // Запоздавшие NOTIFY ничего не меняют.
+        legs.held.session.referAccepted();
+        legs.current.session.referAccepted();
+        rig.helper.confirm(rig.helper.outgoing());
+        await tester.pump(const Duration(seconds: 16));
+        expect(rig.call?.phase, CallPhase.active);
+        expect(rig.failures, isEmpty);
+      }, reofferDelay: delay);
+
+      engineTest('«Объединить»: удержанный положил трубку до 202 — сбой сразу, второй разговор цел', (
+        tester,
+        rig,
+      ) async {
+        await rig.online();
+        final legs = await rig.twoCalls(tester);
+        rig.engine.conference('8100');
+        rig.helper.end(legs.held);
+        await tester.pump();
+        expect(rig.failures, [CallFailure.transfer]);
+        expect(rig.call?.number, '1005');
+        expect(rig.call?.phase, CallPhase.active);
+        expect(rig.other, isNull);
+        expect(legs.current.session.refers, isEmpty, reason: 'второго в пустую комнату не отправляем');
+        expect(rig.helper.dials, hasLength(1));
+      }, reofferDelay: delay);
+    });
+  }
 
   group('переводы, пока сокет до сервера переподключается', () {
     engineTest('перевод, «Соединить» и «Объединить» сразу отвечают «нет связи», REFER не уходит', (tester, rig) async {
@@ -1093,23 +1326,48 @@ void main() {
       expect(legs.held.session.refers, hasLength(1));
     });
 
-    engineTest('связь пропала посреди объединения: отказ на второй REFER приходит сразу — 15 секунд не ждём', (
+    engineTest('связь пропала посреди объединения: REFER по второму звонку не уходит — сразу «нет связи»', (
       tester,
       rig,
     ) async {
       await rig.online();
       final legs = await rig.twoCalls(tester);
       rig.engine.conference('8100');
-      rig.helper.transport(sip.TransportStateEnum.DISCONNECTED);
 
-      // Первого АТС перевела; REFER для второго уже не уходит — библиотека отказывает прямо внутри refer().
+      // Первого АТС перевела, и тут же оборвался сокет: библиотеку для второго REFER уже не зовём — она отказала бы
+      // прямо внутри refer(), но оставила бы висеть подписку на ход перевода.
       legs.held.session.referAccepted();
+      rig.helper.transport(sip.TransportStateEnum.DISCONNECTED);
       await tester.pump();
-      expect(legs.current.session.refers, hasLength(1));
-      expect(rig.failures, [CallFailure.transfer]);
+      expect(legs.current.session.refers, isEmpty);
+      expect(rig.failures, [CallFailure.offline], reason: 'человек видит причину, а не «перевод не удался»');
       expect(rig.call?.number, '1005');
       expect(rig.call?.phase, CallPhase.active);
       expect(rig.helper.dials, hasLength(1), reason: 'в комнату не идём');
+
+      // Отметка «идёт перевод» снята: связь вернулась — переводить можно сразу.
+      rig.helper.transport(sip.TransportStateEnum.CONNECTED);
+      rig.engine.transfer('1003');
+      expect(legs.current.session.refers.single.$1, '1003');
+    });
+
+    engineTest('сокет оборвался, пока АТС не ответила на REFER, — сбой сразу, разговор цел, 15 секунд не ждём', (
+      tester,
+      rig,
+    ) async {
+      await rig.online();
+      final legs = await rig.twoCalls(tester);
+      rig.engine.connectCalls();
+      expect(legs.held.session.refers, hasLength(1));
+
+      // Как в sip_ua: обрыв сокета сразу обрывает запросы, ждущие ответа (ua.dart, onTransportDisconnect()).
+      rig.helper.transport(sip.TransportStateEnum.DISCONNECTED);
+      await tester.pump();
+      expect(rig.failures, [CallFailure.transfer]);
+      expect(rig.call?.number, '1005');
+      expect(rig.call?.phase, CallPhase.active);
+      expect(rig.other?.number, '1002');
+      expect(legs.held.session.ended || legs.current.session.ended, isFalse);
     });
 
     engineTest('вход не приняли, а сокет жив — переводить можно', (tester, rig) async {

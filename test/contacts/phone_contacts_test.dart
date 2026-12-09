@@ -203,6 +203,42 @@ void main() {
     expect(find.text('Нет доступа к контактам. Разрешите его в настройках телефона'), findsOneWidget);
   });
 
+  testWidgets('доступ отозвали в телефоне: показ остаётся включённым, а кнопка «Показать контакты телефона» — снова', (
+    tester,
+  ) async {
+    // Тесты идут в одном процессе: возвращаем приложению обычное состояние, что бы ни случилось.
+    addTearDown(() => tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed));
+    final phone = FakePhoneBook(_phoneBook);
+    await pumpWithPhone(tester, phone);
+    await _enable(tester);
+    expect(find.text('Зафар Телефонов'), findsOneWidget);
+    expect(find.byKey(const Key('contacts.phone')), findsNothing);
+
+    // В настройках телефона доступ отозвали, человек вернулся в приложение.
+    phone
+      ..allowed = false
+      ..grantOnRequest = false;
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pumpAndSettle();
+    final container = containerOf(tester);
+    expect(find.text('Зафар Телефонов'), findsNothing);
+    expect(find.byKey(const Key('contacts.phone')), findsOneWidget, reason: 'контакты не пропадают молча');
+    expect(container.read(settingsProvider).phoneContacts, isTrue, reason: 'настройку не выключаем');
+
+    // Нажали, но телефон снова не дал доступа — сообщение внизу, настройка по-прежнему включена.
+    await _enable(tester);
+    expect(phone.requests, 2);
+    expect(find.text('Нет доступа к контактам. Разрешите его в настройках телефона'), findsOneWidget);
+    expect(container.read(settingsProvider).phoneContacts, isTrue);
+
+    // Разрешили — контакты вернулись, кнопка ушла.
+    phone.grantOnRequest = true;
+    await _enable(tester);
+    expect(find.text('Зафар Телефонов'), findsOneWidget);
+    expect(find.byKey(const Key('contacts.phone')), findsNothing);
+  });
+
   testWidgets('тот же номер среди своих контактов: контакт телефона скрыт', (tester) async {
     final own = jsonEncode([
       {'name': 'Зафар Свой', 'number': '+998901234567'},

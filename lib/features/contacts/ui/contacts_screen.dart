@@ -13,6 +13,7 @@ import '../state/contact_status_controller.dart';
 import '../state/contacts_controller.dart';
 import '../state/contacts_query_controller.dart';
 import '../state/phone_contact_list_controller.dart';
+import '../state/phone_contacts_denied_controller.dart';
 import 'contact_form.dart';
 import 'phone_contacts_access.dart';
 import 'widgets/contact_sections_list.dart';
@@ -123,6 +124,8 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
     final nothingAtAll = ref.watch(contactSectionsProvider.select((v) => v.nothingAtAll));
     final canOfferPhone = phoneContactsAvailable(ref.watch(sessionProvider));
     final phoneOn = ref.watch(settingsProvider.select((v) => v.phoneContacts));
+    // Показ включён, но доступ к контактам в телефоне отозвали — они пропали бы молча. Снова предлагаем кнопку.
+    final phoneDenied = ref.watch(phoneContactsDeniedProvider);
     // Статусы от АТС (свободен, говорит, не в сети) каждая строка читает сама. Здесь на них только
     // подписываемся, не перестраивая экран: так движок начинает следить за номерами сразу, как раньше,
     // а не когда на экране окажется первая строка со статусом.
@@ -137,8 +140,8 @@ class _ContactsScreenState extends ConsumerState<ContactsScreen> {
           onSearch: (v) => ref.read(contactsQueryProvider.notifier).set(v),
           onAdd: () => showContactForm(context, ref),
         ),
-        // Адресная книга телефона ещё не подключена — предлагаем её показать.
-        if (canOfferPhone && !phoneOn)
+        // Адресная книга телефона ещё не подключена (или к ней больше нет доступа) — предлагаем её показать.
+        if (canOfferPhone && (!phoneOn || phoneDenied))
           Align(
             alignment: Alignment.centerLeft,
             child: Padding(

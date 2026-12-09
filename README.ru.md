@@ -237,9 +237,10 @@ python tool/stand_check/run.py
 
 Каждый push и pull request проверяет GitHub Actions (`.github/workflows/ci.yml`): анализатор со строгими
 правилами (`analysis_options.yaml`: без неявного `dynamic`, без `Future`, которого никто не ждёт), формат кода
-(`dart format` для всего `lib` и `test`), тесты, отладочные сборки APK `foss` и `gms`, тесты Kotlin (`android/app/src/test/`) и сборка веб-версии. Сборка `gms` в CI идёт
-с ненастоящим `google-services.json`, который создаётся шагом проверки: так проверяется, что код push
-компилируется; push в таком APK не работает.
+(`dart format` для всего `lib` и `test`), тесты, отладочные сборки APK `foss` и `gms`, выпускную сборку `foss`
+(в ней работает сжатие кода R8, и только она поймает правило, которое выкинет нужный класс), тесты Kotlin
+(`android/app/src/test/`) и сборку веб-версии. Сборка `gms` в CI идёт с ненастоящим `google-services.json`,
+который создаётся шагом проверки: так проверяется, что код push компилируется; push в таком APK не работает.
 
 Комментарии в коде и сообщения коммитов — на русском; задачи и предложения принимаются на русском и английском.
 
@@ -266,7 +267,9 @@ Flutter · [`sip_ua`](https://pub.dev/packages/sip_ua) (SIP поверх WebSock
 [`flutter_riverpod`](https://pub.dev/packages/flutter_riverpod) (состояние) ·
 [`flutter_secure_storage`](https://pub.dev/packages/flutter_secure_storage) ·
 фоновая служба на Kotlin для звонков в фоне и уведомлений ·
-CameraX и [ZXing](https://github.com/zxing/zxing) — сканер QR-кода, работающий на самом телефоне.
+CameraX и [ZXing](https://github.com/zxing/zxing) — сканер QR-кода, работающий на самом телефоне ·
+[`core-telecom`](https://developer.android.com/jetpack/androidx/releases/core-telecom) — для пробного режима
+«Системные звонки».
 
 ## Лицензия
 

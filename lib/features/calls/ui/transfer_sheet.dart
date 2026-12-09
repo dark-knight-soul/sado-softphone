@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../core/l10n/strings.dart';
 import '../../../core/theme/sado_icons.dart';
 import '../../../core/theme/sado_style.dart';
+import '../../../core/utils/formatting.dart';
 import '../../../core/utils/phone_number.dart';
 import '../../../core/widgets/dial_key.dart';
 import '../../../core/widgets/dial_key_grid.dart';
@@ -81,7 +82,8 @@ class _TransferSheetState extends State<TransferSheet> {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         child: Text(
-                          empty ? widget.hint : _number,
+                          // Набранный номер — в читаемом виде, как на экране набора; уходит он как есть.
+                          empty ? widget.hint : formatNumber(_number),
                           key: const Key('transfer.number'),
                           maxLines: 1,
                           style: empty
@@ -102,6 +104,7 @@ class _TransferSheetState extends State<TransferSheet> {
                     hidden: empty,
                     onTap: _backspace,
                     onLongPress: () => setState(() => _number = ''),
+                    longPressHint: S.of(context).eraseAll,
                   ),
                 ],
               ),

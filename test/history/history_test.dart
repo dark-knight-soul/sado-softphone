@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sado/core/widgets/list_group.dart';
+import 'package:sado/features/calls/state/call_controller.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/actions.dart';
@@ -57,6 +58,30 @@ void main() {
     await tester.tap(find.byKey(tabKey(AppTab.more)));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('settings.demoIncoming')), findsNothing);
+  });
+
+  testWidgets('номер под именем — в читаемом виде, как в контактах: в истории и на экране звонка', (tester) async {
+    final history = jsonEncode([
+      {
+        'name': 'Поставщик',
+        'number': '901234567',
+        'kind': 'outgoing',
+        'seconds': 30,
+        'at': DateTime.now().millisecondsSinceEpoch,
+      },
+    ]);
+    await pumpApp(tester, saved: {...realAccount, 'history': history}, savedPassword: 'secret');
+    await tester.tap(find.byKey(tabKey(AppTab.history)));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('90 123 45 67 · '), findsOneWidget);
+
+    // Звонок из истории: под именем тот же номер в читаемом виде, а набирается он как есть.
+    await tester.tap(find.text('Поставщик'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('90 123 45 67'), findsOneWidget);
+    expect(containerOf(tester).read(callProvider)?.number, '901234567');
+    containerOf(tester).read(callProvider.notifier).hangUp();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('история (демонстрация): фильтр пропущенных', (tester) async {

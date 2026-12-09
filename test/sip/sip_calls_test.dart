@@ -93,6 +93,24 @@ void main() {
       expect(rig.failures, [CallFailure.offline]);
     });
 
+    engineTest('сокет оборвался, пока открывалась камера, — вызов не начался: «нет связи», 10 секунд не ждём', (
+      tester,
+      rig,
+    ) async {
+      await rig.online();
+      rig.camera.slow = true;
+      rig.engine.dial('1002', video: true);
+      await tester.pump();
+      rig.helper.transport(sip.TransportStateEnum.DISCONNECTED);
+
+      // Как helper.call() в sip_ua: без сокета библиотека вызов не начинает и отвечает false.
+      rig.camera.finishOpening();
+      await tester.pump();
+      expect(rig.helper.dials, isEmpty);
+      expect(rig.call, isNull);
+      expect(rig.failures, [CallFailure.offline]);
+    });
+
     engineTest('библиотека упала при начале вызова — экран убран, сбой показан', (tester, rig) async {
       await rig.online();
       rig.helper.callError = StateError('упала');
@@ -1124,6 +1142,35 @@ void main() {
       expect(rig.failures, isEmpty);
     });
 
+    engineTest('пока ждали удержания первого, пришёл второй звонок — вызова нет, но человек видит сбой', (
+      tester,
+      rig,
+    ) async {
+      await rig.online();
+      final first = await rig.talkOut(tester);
+      first.session.reofferPending = true;
+      rig.engine.consult('1003');
+      expect(first.log, isEmpty);
+
+      final waiting = rig.helper.incoming('1005');
+      expect(rig.other?.number, '1005');
+      first.session.answerReoffer();
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+      // Звонков не больше двух — консультация не начинается. Раньше она пропадала молча.
+      expect(rig.failures, [CallFailure.other]);
+      expect(first.log, isEmpty, reason: 'удерживать незачем: вызова не будет');
+      expect(rig.helper.dials, hasLength(1));
+      expect(rig.call?.number, '1002');
+      expect(rig.other?.phase, CallPhase.incoming, reason: 'второй продолжает звонить');
+      expect(waiting.log, isEmpty);
+
+      // Повтор отменён насовсем: больше ничего не происходит.
+      await tester.pump(const Duration(seconds: 6));
+      expect(rig.failures, [CallFailure.other]);
+      expect(first.log, isEmpty);
+    });
+
     engineTest('без связи с АТС консультация не начинается, человек видит причину', (tester, rig) async {
       await rig.online();
       final first = await rig.talkOut(tester);
@@ -1228,6 +1275,24 @@ void main() {
       await tester.pump(const Duration(seconds: 6));
       expect(next.log, isNot(contains('hold')), reason: '«Удержать» нажимали для прежнего разговора');
       expect(rig.call?.held, isFalse);
+      expect(rig.failures, isEmpty);
+    });
+
+    engineTest('повтор «Удержать» не пропадает, если пришёл второй звонок', (tester, rig) async {
+      await rig.online();
+      final call = await rig.talkOut(tester);
+      call.session.holdOk = false;
+      rig.engine.setHeld(true);
+      final waiting = rig.helper.incoming('1005');
+      expect(rig.other?.phase, CallPhase.incoming);
+
+      // Раньше повтор молча отменялся: второй звонок — не повод забыть нажатие.
+      call.session.holdOk = true;
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(call.log, ['hold']);
+      expect(rig.call?.held, isTrue);
+      expect(rig.other?.phase, CallPhase.incoming, reason: 'второй звонит дальше, на него не отвечали');
+      expect(waiting.log, isEmpty);
       expect(rig.failures, isEmpty);
     });
 

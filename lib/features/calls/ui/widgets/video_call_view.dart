@@ -40,9 +40,11 @@ class VideoCallView extends ConsumerWidget {
     return CallGuard(
       background: black,
       leaving: leaving,
-      // Для озвучки — свой «экран» с именем собеседника, как у обычного экрана разговора.
+      // Для озвучки — свой «экран»: «Видеозвонок: Анна». Сюда приходят и после ответа на видеовызов
+      // («Видеовызов: Анна»), и тогда по одному этому названию слышно, что разговор начался. Входящий видеозвонок
+      // назван иначе («Входящий видеозвонок: Анна»), так что ответ на него тоже слышен по названию.
       child: CallScreenSemantics(
-        label: S.of(context).caller(call.name, call.number),
+        label: S.of(context).videoCallWith(S.of(context).caller(call.name, call.number)),
         child: Material(
           key: const Key('call.video'),
           color: black,

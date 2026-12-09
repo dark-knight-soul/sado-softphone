@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../core/diagnostics/diagnostics_log.dart';
@@ -42,8 +44,9 @@ class EngineOwner {
   /// «будить по звонку» не начинала второе подключение поверх первого.
   Future<void>? get connecting => _connecting;
 
-  /// С какими сведениями о push движок подключён сейчас (null — без них, обычный режим).
-  PushInfo? get connectedPush => _push;
+  /// С какими сведениями о push владелец последний раз просил движок зарегистрироваться (null — без них).
+  /// Это просьба, а не ответ АТС: дошла ли регистрация, видно по состоянию связи (`linkProvider`).
+  PushInfo? get requestedPush => _push;
 
   /// Вход с экрана входа: создаёт движок и один раз пробует подключиться к АТС с этим паролем.
   /// Удалось — движок остаётся ждать, пока учётная запись сохранится и его возьмёт [engineFor];
@@ -88,6 +91,9 @@ class EngineOwner {
 
     _engine?.dispose();
     _engine = null;
+    // Просьбы прежнего движка к новому не относятся: новый подключается сам, с тем, что попросит он.
+    _push = null;
+    _connecting = null;
     _account = account;
     _onPasswordLost = account == null ? null : onPasswordLost;
     if (account == null) return null;
@@ -112,22 +118,32 @@ class EngineOwner {
     try {
       final password = await _ref.read(passwordStoreForProvider)(account).read();
       if (password == null) {
-        // Пароля в хранилище нет (например, данные приложения очищены) — просим войти заново.
-        // Выход стоит внутри try намеренно: подключение идёт в фоне, его никто не ждёт, и сообщить о сбое
-        // выхода (например, не удалось стереть историю звонков) здесь некому — ошибку гасит catch ниже.
-        // Человек тогда остаётся в учётной записи без связи. Учётную запись выход стирает последней, после данных
-        // и пароля (session_controller.dart), — значит, она ещё на телефоне, а пароля по-прежнему нет: при следующем
-        // запуске выход повторится.
-        await _onPasswordLost?.call();
+        // Пароля в хранилище нет (например, данные приложения очищены) — просим войти заново. Выход не ждём:
+        // он сам дожидается этого подключения (push_registration.dart), и ожидание замкнулось бы в круг.
+        final lost = _onPasswordLost;
+        if (lost != null) unawaited(_signOutWithoutPassword(lost));
         return;
       }
       final push = await pushToUse();
+      // Пока ждали пароль и сведения о push, движок могли сменить (вышли, вошли снова): этот уже закрыт.
+      if (!identical(engine, _engine)) return;
       _push = push;
       await engine.connect(account, password, keepTrying: true, push: push);
     } catch (e, stack) {
-      // Движок мог быть уже закрыт (человек вышел, пока шло подключение) — это не ошибка, но запишем:
-      // так же сюда попадает и сбой выхода, когда пропал пароль (см. выше).
+      // Движок мог быть уже закрыт (человек вышел, пока шло подключение) — это не ошибка, но запишем.
       diagnosticsLog.error('EngineOwner.connect', e, stack: stack, text: 'подключение в фоне прервано');
+    }
+  }
+
+  /// Выход, когда пропал пароль. Сообщить о его сбое (например, не удалось стереть историю звонков) некому:
+  /// пишем в журнал. Человек тогда остаётся в учётной записи без связи. Учётную запись выход стирает последней,
+  /// после данных и пароля (session_controller.dart), — она ещё на телефоне, а пароля по-прежнему нет: при
+  /// следующем запуске выход повторится.
+  Future<void> _signOutWithoutPassword(Future<void> Function() signOut) async {
+    try {
+      await signOut();
+    } catch (e, stack) {
+      diagnosticsLog.error('EngineOwner.passwordLost', e, stack: stack, text: 'выход без пароля сорвался');
     }
   }
 
@@ -171,8 +187,9 @@ class EngineOwner {
     await connect(engine, account, push: push);
   }
 
-  /// Один раз, без повторов и не дольше [timeout], регистрируется «по-обычному» — без сведений о push.
-  /// После этого [connectedPush] — null, даже если до АТС достучаться не удалось.
+  /// Один раз, без повторов, регистрируется «по-обычному» — без сведений о push; ответа АТС ждёт не дольше
+  /// [timeout] (снятие прежней регистрации перед этим движок ограничивает сам). После этого [requestedPush] — null,
+  /// даже если до АТС достучаться не удалось. Повторов после этого нет: вернуть их, если нужно, — снова [connect].
   Future<void> reconnectWithoutPush({required Duration timeout}) async {
     _push = null;
     final account = _account;
@@ -180,9 +197,19 @@ class EngineOwner {
     try {
       final engine = _engine;
       final password = await _ref.read(passwordStoreForProvider)(account).read();
-      if (engine == null || password == null) return;
+      if (engine == null) return;
+      if (password == null) {
+        // Пароля нет (например, данные приложения очищены): зарегистрироваться нечем, адрес для push остаётся на АТС.
+        diagnosticsLog.note('EngineOwner.reconnectWithoutPush', 'нет пароля: регистрацию без push пропустили');
+        return;
+      }
       await engine.sleep();
-      await engine.connect(account, password).timeout(timeout);
+      final result = await engine.connect(account, password).timeout(timeout);
+      if (!result.isOnline) {
+        // АТС ответила отказом или не ответила: адрес для push у неё остался. Пишем только итог, без данных.
+        final why = result.error == null ? result.state.name : '${result.state.name}, ${result.error!.name}';
+        diagnosticsLog.note('EngineOwner.reconnectWithoutPush', 'регистрация без push не подтверждена ($why)');
+      }
     } catch (e, stack) {
       // Не вышло (нет сети): тот, кто просил, продолжает своё дело.
       diagnosticsLog.error('EngineOwner.reconnectWithoutPush', e, stack: stack, text: 'регистрация без push не прошла');

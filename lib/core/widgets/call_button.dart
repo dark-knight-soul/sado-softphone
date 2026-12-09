@@ -16,6 +16,7 @@ class CallButton extends StatelessWidget {
     this.showLabel = false,
     this.labelColor,
     this.size = 68,
+    this.tapHint,
   });
 
   final IconData icon;
@@ -26,6 +27,10 @@ class CallButton extends StatelessWidget {
   final bool showLabel;
   final Color? labelColor;
   final double size;
+
+  /// Что сделает нажатие, если это не то, что написано на кнопке (озвучка скажет это заранее); null — как
+  /// написано.
+  final String? tapHint;
 
   @override
   Widget build(BuildContext context) {
@@ -44,6 +49,7 @@ class CallButton extends StatelessWidget {
             child: Semantics(
               button: true,
               enabled: onTap != null,
+              onTapHint: tapHint,
               child: InkWell(
                 onTap: onTap,
                 child: Row(
@@ -79,6 +85,7 @@ class CallButton extends StatelessWidget {
       color: color,
       iconColor: onColor,
       semanticLabel: label,
+      tapHint: tapHint,
       onTap: onTap,
     );
     if (!showLabel) return button;

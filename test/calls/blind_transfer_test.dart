@@ -59,4 +59,26 @@ void main() {
     expect(engines.single.transferredTo, '1005');
     expect(find.byKey(const Key('call.hangup')), findsNothing);
   });
+
+  testWidgets('перевод на городской номер: в окне он в читаемом виде, а переводится как набран', (tester) async {
+    final engines = <_TransferSpy>[];
+    await pumpApp(
+      tester,
+      saved: realAccount,
+      savedPassword: 'secret',
+      engine: (_) => (engines..add(_TransferSpy())).last,
+    );
+    await callAndAnswer(tester, '1002');
+    await tester.tap(find.byKey(const Key('call.transfer')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    for (final d in '901234567'.split('')) {
+      await tester.tap(find.byKey(Key('transfer.key.$d')));
+    }
+    await tester.pump();
+    expect(tester.widget<Text>(find.byKey(const Key('transfer.number'))).data, '90 123 45 67');
+    await tester.tap(find.byKey(const Key('transfer.submit')));
+    await tester.pumpAndSettle();
+    expect(engines.single.transferredTo, '901234567');
+  });
 }

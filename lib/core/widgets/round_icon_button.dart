@@ -16,6 +16,7 @@ class RoundIconButton extends StatelessWidget {
     this.shape = const CircleBorder(),
     this.semanticLabel,
     this.toggled,
+    this.tapHint,
   });
 
   final IconData icon;
@@ -42,6 +43,10 @@ class RoundIconButton extends StatelessWidget {
   /// null — обычная кнопка.
   final bool? toggled;
 
+  /// Что сделает нажатие, если это не ясно из названия: озвучка скажет «Нажмите дважды, чтобы …».
+  /// Работает вместе с [semanticLabel]; null — обычная подсказка.
+  final String? tapHint;
+
   @override
   Widget build(BuildContext context) {
     final button = SizedBox(
@@ -60,6 +65,13 @@ class RoundIconButton extends StatelessWidget {
     final label = semanticLabel;
     if (label == null) return button;
     // Для озвучки экрана: это кнопка с названием, а не безымянная картинка, которую можно нажать.
-    return Semantics(button: true, enabled: onTap != null, label: label, toggled: toggled, child: button);
+    return Semantics(
+      button: true,
+      enabled: onTap != null,
+      label: label,
+      toggled: toggled,
+      onTapHint: tapHint,
+      child: button,
+    );
   }
 }

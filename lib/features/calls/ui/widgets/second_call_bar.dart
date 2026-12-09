@@ -18,13 +18,16 @@ import '../../state/pbx_features_controller.dart';
 /// Второй звонок под шапкой разговора: карточка «Второй звонок» с «Ответить» и «Отклонить»,
 /// пока он звонит, или строка «На удержании: …» с «Переключить», когда звонков два. Нет второго — пусто.
 class SecondCallBar extends ConsumerWidget {
-  const SecondCallBar({super.key, required this.palette, this.roomy = true});
+  const SecondCallBar({super.key, required this.palette, this.roomy = true, this.gap = 10});
 
   final CallPalette palette;
 
   /// Экран высокий: если кнопкам строки удержания с подписями не хватает ширины, они встают в два ряда.
   /// На невысоком экране второй ряд отнял бы место у кнопок разговора — там остаются одни значки.
   final bool roomy;
+
+  /// Просвет над карточкой или строкой.
+  final double gap;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -37,7 +40,7 @@ class SecondCallBar extends ConsumerWidget {
     final canMerge = ref.watch(pbxFeaturesProvider.select((f) => f.canConference));
     // Ключ — номер звонка: новый второй звонок — новая карточка (и новый короткий отклик вибрацией).
     return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+      padding: EdgeInsets.fromLTRB(16, gap, 16, 0),
       child: other.phase == CallPhase.incoming
           ? _WaitingCard(
               key: ValueKey(other.id),
@@ -264,11 +267,18 @@ class _HeldStrip extends StatelessWidget {
               Icon(ic.hold, size: 18, color: palette.muted),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  '${s.onHold}: ${s.caller(call.name, call.number)}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 14, color: palette.text),
+                // «Живая область»: строка появилась (ответили на второй) или в ней сменилось имя («Переключить») —
+                // озвучка сама скажет, кто теперь на удержании. container — своя ячейка, без соседних кнопок.
+                child: Semantics(
+                  container: true,
+                  liveRegion: true,
+                  child: Text(
+                    '${s.onHold}: ${s.caller(call.name, call.number)}',
+                    key: const Key('call.other.title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 14, color: palette.text),
+                  ),
                 ),
               ),
             ],

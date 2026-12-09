@@ -18,6 +18,7 @@ class FadingIconButton extends StatelessWidget {
     required this.hidden,
     required this.onTap,
     this.onLongPress,
+    this.longPressHint,
     this.semanticLabel,
   });
 
@@ -33,6 +34,9 @@ class FadingIconButton extends StatelessWidget {
   final bool hidden;
   final VoidCallback onTap;
   final VoidCallback? onLongPress;
+
+  /// Что сделает долгое нажатие — для озвучки (на глаз этого не видно); null — без подсказки.
+  final String? longPressHint;
 
   /// Что произнесёт озвучка экрана; null — значок без названия.
   final String? semanticLabel;
@@ -55,7 +59,9 @@ class FadingIconButton extends StatelessWidget {
         opacity: hidden ? 0 : 1,
         duration: const Duration(milliseconds: 120),
         // Для озвучки экрана: кнопка с названием. Спрятанную (прозрачную) озвучка не видит вовсе.
-        child: label == null ? button : Semantics(button: true, label: label, child: button),
+        child: label == null
+            ? button
+            : Semantics(button: true, label: label, onLongPressHint: longPressHint, child: button),
       ),
     );
   }

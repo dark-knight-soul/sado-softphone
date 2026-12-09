@@ -5,14 +5,18 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sado/core/diagnostics/diagnostics_log.dart';
 import 'package:sado/core/models/account.dart';
 import 'package:sado/core/models/push_info.dart';
+import 'package:sado/session/engine_owner.dart';
 import 'package:sado/session/engine_provider.dart';
 import 'package:sado/session/link_controller.dart';
+import 'package:sado/session/push_registration.dart';
 import 'package:sado/session/session_controller.dart';
 import 'package:sado/sip/call_engine.dart';
 import 'package:sado/sip/demo_engine.dart';
 import 'package:sado/sip/models/link_status.dart';
 
+import '../support/fakes.dart';
 import '../support/pump_app.dart';
+import '../support/spy_engine.dart';
 
 /// Имитация, которая считает, сколько раз её закрыли, и помнит, как её просили подключиться.
 class _TrackedEngine extends DemoEngine {
@@ -115,6 +119,39 @@ void main() {
     expect(container.read(engineProvider), same(engines.single));
     expect(container.read(engineProvider), same(engines.single));
     expect(engines, hasLength(1));
+  });
+
+  testWidgets('сменился движок: просьба о push прежнего к новому не относится — новому push сообщают заново', (
+    tester,
+  ) async {
+    if (tester.binding.lifecycleState == null) {
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    }
+    const info = PushInfo(provider: 'fcm', project: 'my-pbx', token: 'device-token-1');
+    final engines = <SpyEngine>[];
+    await pumpApp(
+      tester,
+      saved: {...realAccount, 'pushWake': true},
+      savedPassword: 'secret',
+      engine: (_) => (engines..add(SpyEngine())).last,
+      keeper: RecordingKeeper()..push = info,
+    );
+    final container = containerOf(tester);
+    final owner = container.read(engineOwnerProvider);
+    expect(engines.single.connectedWith, [info]);
+    expect(owner.requestedPush, info);
+
+    // Новый движок вошёл с экрана входа — без push.
+    await container.read(sessionProvider.notifier).signIn(server: 'sado.test', number: '1004', password: 'secret2');
+    await tester.pumpAndSettle();
+    expect(container.read(engineProvider), same(engines[1]));
+    expect(engines[1].connectedWith, [null]);
+    expect(owner.requestedPush, isNull, reason: 'новый движок регистрировали без push');
+
+    // Поэтому просьба сообщить АТС push (так делает управление сном перед тем, как уснуть) не пропускается.
+    await container.read(pushRegistrationProvider).use(info);
+    expect(engines[1].connectedWith, [null, info]);
+    expect(owner.requestedPush, info);
   });
 
   testWidgets('вход не удался: движок, которым проверяли пароль, закрыт и движком вошедшего не стал', (tester) async {

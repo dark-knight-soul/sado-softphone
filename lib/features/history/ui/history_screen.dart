@@ -161,10 +161,11 @@ class _HistoryRow extends StatelessWidget {
     final missed = entry.kind == CallKind.missed;
     final ic = SadoIcons.of(context);
     // Значок направления звонка и его название для озвучки экрана: на глаз направление видно по стрелке.
+    // У пропущенного значок не называем: «пропущен» уже написано в строке, иначе прозвучало бы дважды.
     final (icon, direction) = switch (entry.kind) {
       CallKind.outgoing => (ic.outgoing, s.historyOutgoing),
       CallKind.incoming => (ic.incoming, s.historyIncoming),
-      CallKind.missed => (ic.missed, s.historyMissed),
+      CallKind.missed => (ic.missed, null),
     };
     final d = splitDuration(entry.seconds);
     final length = missed ? s.missed : (d.minutes ? s.minutes(d.value) : s.seconds(d.value));
@@ -177,7 +178,8 @@ class _HistoryRow extends StatelessWidget {
       DayLabel.earlier => '${twoDigits(entry.at.day)}.${twoDigits(entry.at.month)}',
     };
     final details = [
-      if (name != null && entry.number.isNotEmpty) entry.number,
+      // Номер — в читаемом виде, как в контактах; хранится и сравнивается он как есть.
+      if (name != null && entry.number.isNotEmpty) formatNumber(entry.number),
       length,
       if (unifiedHome) when,
     ].join(unifiedHome ? ' • ' : ' · ');

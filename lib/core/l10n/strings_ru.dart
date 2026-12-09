@@ -51,8 +51,6 @@ class _Ru extends S {
   @override
   String get historyOutgoing => 'Исходящий';
   @override
-  String get historyMissed => 'Пропущенный';
-  @override
   String minutes(int n) => '$n мин';
   @override
   String get yesterday => 'вчера';
@@ -79,6 +77,12 @@ class _Ru extends S {
   @override
   String get incomingCall => 'Входящий звонок';
   @override
+  String get incomingVideoCall => 'Входящий видеозвонок';
+  @override
+  String get outgoingCall => 'Вызов';
+  @override
+  String get outgoingVideoCall => 'Видеовызов';
+  @override
   String get unknownCaller => 'Неизвестный номер';
   @override
   String get decline => 'Отклонить';
@@ -96,6 +100,8 @@ class _Ru extends S {
   String get keypad => 'Клавиши';
   @override
   String get speaker => 'Динамик';
+  @override
+  List<String> get buttonBreaks => const ['Микро\u00ADфон'];
   @override
   String get soundOutput => 'Куда выводить звук';
   @override
@@ -376,6 +382,12 @@ class _Ru extends S {
   String get switchOff => "Выключено";
   @override
   String get backspace => "Стереть";
+  @override
+  String get eraseAll => "Стереть всё";
+  @override
+  String get typePlus => "Поставить «+»";
+  @override
+  String get fillLastNumber => "Подставить последний номер";
   @override
   String get showPassword => "Показать пароль";
   @override

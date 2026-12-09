@@ -49,6 +49,20 @@ class _GatedEngine extends DemoEngine {
   }
 }
 
+/// Движок, который отклоняет каждый вход («неверный номер или пароль»), но не раньше, чем тест откроет [gate].
+/// Ворота у каждой попытки свои: тест ставит новые перед следующим «Войти».
+class _RefusingEngine extends DemoEngine {
+  Completer<void> gate = Completer<void>();
+
+  @override
+  Future<LinkStatus> connect(Account account, String password, {bool keepTrying = false, PushInfo? push}) async {
+    await gate.future;
+    const refused = LinkStatus(LinkState.failed, LinkError.auth);
+    linkState.value = refused;
+    return refused;
+  }
+}
+
 /// Заполняет форму и нажимает «Войти»; вход остаётся «в пути», пока тест не откроет ворота движка.
 Future<void> _startSignIn(WidgetTester tester) async {
   await tester.enterText(find.byKey(const Key('login.server')), 'sado.test');
@@ -178,6 +192,56 @@ void main() {
     expect(find.byKey(const Key('login.submit')), findsOneWidget);
     expect(containerOf(tester).read(sessionProvider), isNull);
     expect(containerOf(tester).read(setupRequestProvider), isNull);
+  });
+
+  testWidgets('подсказку «данные из ссылки» озвучка произносит сама («живая область»), отдельно от полей', (
+    tester,
+  ) async {
+    final keeper = (await pumpApp(tester, saved: {'lang': 'ru'})).keeper;
+    keeper.onSetupRequest.emit('sado://login?server=pbx.test&number=1005');
+    await tester.pumpAndSettle();
+    final text = tester.widget<Text>(find.byKey(const Key('login.fromLink'))).data!;
+    expect(tester.getSemantics(find.byKey(const Key('login.fromLink'))), isSemantics(label: text, isLiveRegion: true));
+  });
+
+  // Две живые области подряд — ошибка входа и «данные из ссылки». Без своих ключей Flutter, убрав ошибку, отдавал
+  // её узел подсказке: номер узла подсказки менялся, а узел ошибки начинал читать её текст — лишние объявления.
+  testWidgets('повторный «Войти»: ошибка и «данные из ссылки» остаются своими узлами озвучки', (tester) async {
+    final semantics = tester.ensureSemantics();
+    final engine = _RefusingEngine();
+    final keeper = (await pumpApp(tester, saved: {'lang': 'ru'}, engine: (_) => engine)).keeper;
+    keeper.onSetupRequest.emit('sado://login?server=pbx.test&number=1005&password=x');
+    await tester.pumpAndSettle();
+    int id(String key) => tester.getSemantics(find.byKey(Key(key))).id;
+    // Тексты всех узлов озвучки с номером [node] (их ноль или один).
+    List<String> labels(int node) => [
+      for (final n in find.semantics.byPredicate((n) => n.id == node).evaluate()) n.label,
+    ];
+
+    // Первая попытка: отказ, под полями ошибка, ниже — подсказка про ссылку.
+    await tester.tap(find.byKey(const Key('login.submit')));
+    await tester.pump();
+    engine.gate.complete();
+    await tester.pumpAndSettle();
+    final error = id('login.error');
+    final errorText = tester.widget<Text>(find.byKey(const Key('login.error'))).data!;
+    final link = id('login.fromLink');
+
+    // Вторая попытка в пути: ошибка пропала, подсказка — тот же узел, а узел ошибки чужой текст не читает.
+    engine.gate = Completer<void>();
+    await tester.tap(find.byKey(const Key('login.submit')));
+    await tester.pump();
+    expect(find.byKey(const Key('login.error')), findsNothing);
+    expect(id('login.fromLink'), link);
+    expect(labels(error), everyElement(errorText));
+
+    // Снова отказ: ошибка вернулась, подсказка всё тот же узел.
+    engine.gate.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('login.error')), findsOneWidget);
+    expect(id('login.fromLink'), link);
+    expect(labels(error), everyElement(errorText));
+    semantics.dispose();
   });
 
   test('ответ сканера: понятный разбирается, непонятный считается «сканера нет»', () {

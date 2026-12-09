@@ -13,6 +13,7 @@ class ChoiceRow<T> extends StatelessWidget {
     required this.options,
     required this.selected,
     required this.onChanged,
+    this.localeOf,
   });
 
   final String title;
@@ -21,6 +22,9 @@ class ChoiceRow<T> extends StatelessWidget {
   final Map<T, String> options;
   final T selected;
   final ValueChanged<T> onChanged;
+
+  /// На каком языке написан вариант, если не на языке приложения (список языков); null — на нём.
+  final Locale? Function(T value)? localeOf;
 
   Future<void> _pick(BuildContext context) async {
     final picked = await showModalBottomSheet<T>(
@@ -37,6 +41,7 @@ class ChoiceRow<T> extends StatelessWidget {
               SheetOption(
                 title: entry.value,
                 selected: entry.key == selected,
+                locale: localeOf?.call(entry.key),
                 onTap: () => Navigator.of(context).pop(entry.key),
               ),
             const SizedBox(height: 16),

@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../../core/l10n/strings.dart';
 import '../../../../core/theme/sado_style.dart';
 import '../../../../core/widgets/round_icon_button.dart';
 
@@ -21,7 +22,12 @@ class CallActionButton extends StatelessWidget {
 
   static const defaultSize = 70.0;
 
+  /// Места, где подпись можно перенести на вторую строку: пробел, дефис, мягкий перенос.
+  static final _breakable = RegExp(r'[\s\-\u00AD]');
+
   final IconData icon;
+
+  /// Подпись — обычная надпись, без мягких переносов: где её можно перенести под кнопкой, решает [S.buttonLabel].
   final String label;
   final CallPalette palette;
   final bool active;
@@ -50,6 +56,9 @@ class CallActionButton extends StatelessWidget {
     // У «плиток» кнопка шире, чем высота, — в духе Material Design.
     final buttonWidth = width ?? (style.actionRadius != null ? size * 1.24 : size);
     final enabled = onTap != null;
+    // Под кнопкой — подпись с мягким переносом, если длинное слово его допускает ([S.buttonLabel]). Озвучке
+    // идёт обычная надпись [label], без переноса.
+    final shown = S.of(context).buttonLabel(label);
     // Для озвучки экрана значок и подпись под ним — одна кнопка с названием: без этого кнопка читалась
     // безымянной (подпись стоит вне нажимаемой области), а её состояние не сообщалось вовсе.
     return Semantics(
@@ -75,9 +84,13 @@ class CallActionButton extends StatelessWidget {
               onTap: onTap,
             ),
             const SizedBox(height: 8),
+            // Длинная подпись (крупный шрифт, немецкий, французский) переносится на вторую строку, но только там,
+            // где слово можно разорвать: по пробелу, дефису или мягкому переносу (U+00AD из [S.buttonLabel] —
+            // Flutter рисует там дефис). Одно слово без таких мест по буквам не рвём — многоточие, как раньше.
             Text(
-              label,
-              maxLines: 1,
+              shown,
+              maxLines: _breakable.hasMatch(shown) ? 2 : 1,
+              textAlign: TextAlign.center,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 12.5,

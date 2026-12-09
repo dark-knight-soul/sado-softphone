@@ -4,7 +4,7 @@ import java.util.Properties
 
 plugins {
     id("com.android.application")
-    // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
+    // Плагин Flutter подключается после плагинов Android и Kotlin — иначе сборка не настроится.
     id("dev.flutter.flutter-gradle-plugin")
 }
 
@@ -33,16 +33,14 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
+        // Имя приложения в Android, по нему телефон и каталоги его узнают. Не менять: с другим именем новая версия
+        // встанет отдельным приложением, а не обновлением.
         applicationId = "uz.sado.app"
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
+        // Наименьшая и целевая версии Android — те, что задаёт Flutter (https://flutter.dev/to/review-gradle-config).
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
+        // Номер версии — из pubspec.yaml. При сборке APK по архитектурам Flutter сам прибавляет 1000 * номер
+        // архитектуры; отключить это — флаг `-P force-version-code-ignoring-abi=true`.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }

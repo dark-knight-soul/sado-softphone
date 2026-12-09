@@ -201,7 +201,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       // «Живая область»: программа чтения с экрана сама произносит причину отказа — иначе
                       // незрячий человек после «Войти» не узнает, что вход не удался. container — своя ячейка
                       // озвучки: без неё флаг слился бы с соседними надписями и они зачитывались бы заново.
+                      // Ключ — чтобы при появлении или исчезновении одной из двух живых областей Flutter не путал
+                      // их местами: иначе узел ошибки получал бы текст «данных из ссылки», и та звучала бы заново.
                       Semantics(
+                        key: const ValueKey('login.error.live'),
                         container: true,
                         liveRegion: true,
                         child: Text(
@@ -214,11 +217,18 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                     ],
                     if (_fromLink) ...[
                       const SizedBox(height: 14),
-                      Text(
-                        s.setupFilled,
-                        key: const Key('login.fromLink'),
-                        textAlign: TextAlign.center,
-                        style: TextStyle(fontSize: 13, height: 1.35, color: p.muted),
+                      // Тоже «живая область», как ошибка выше: поля заполнились сами (QR-код, ссылка) — озвучка
+                      // скажет об этом и попросит проверить адрес сервера. Ключ — по той же причине, что у ошибки.
+                      Semantics(
+                        key: const ValueKey('login.fromLink.live'),
+                        container: true,
+                        liveRegion: true,
+                        child: Text(
+                          s.setupFilled,
+                          key: const Key('login.fromLink'),
+                          textAlign: TextAlign.center,
+                          style: TextStyle(fontSize: 13, height: 1.35, color: p.muted),
+                        ),
                       ),
                     ],
                     const SizedBox(height: 20),

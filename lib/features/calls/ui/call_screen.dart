@@ -19,6 +19,7 @@ import 'widgets/call_layout_cupertino.dart';
 import 'widgets/call_layout_material.dart';
 import 'widgets/call_layout_standard.dart';
 import 'widgets/call_parts.dart';
+import 'widgets/call_screen_exit.dart';
 import 'widgets/dtmf_pad.dart';
 import 'widgets/record_pill.dart';
 import 'widgets/second_call_bar.dart';
@@ -80,8 +81,10 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   Widget build(BuildContext context) {
     final live = ref.watch(callProvider);
     // Звонок этого экрана — вызов или разговор. Если его больше нет (закончился или на его месте входящий —
-    // у того свой экран), экран уходит и дорисовывает последний.
-    final own = live != null && live.phase != CallPhase.incoming ? live : null;
+    // у того свой экран), экран уходит и дорисовывает последний. Переключатель уже гасит экран — своего звонка
+    // нет, даже если начался новый: тот достаётся новому экрану.
+    final exiting = CallScreenExit.leavingOf(context);
+    final own = !exiting && live != null && live.phase != CallPhase.incoming ? live : null;
     final call = own ?? _shown;
     if (call == null) return const SizedBox.shrink();
     // Звонок сменился (первый закончился и остался второй, или их поменяли местами): клавиши донабора и ряд
@@ -109,10 +112,14 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     final short = MediaQuery.sizeOf(context).height - MediaQuery.paddingOf(context).vertical < 640;
 
     final parts = _parts(call, short: short, hasOther: hasOther, showRecord: showRecord, recording: recording);
+    final s = S.of(context);
+    final who = s.caller(call.name, call.number);
     return CallFrame(
       palette: c,
-      // Озвучка экрана, когда экран разговора появился, называет собеседника.
-      semanticsLabel: S.of(context).caller(call.name, call.number),
+      // Озвучка экрана, когда он появился, называет собеседника, а пока идёт вызов — «Вызов: Анна» (с видео —
+      // «Видеовызов: Анна»). Ответ на голосовой вызов этот же экран не меняет — о нём скажет строка под именем.
+      // Ответ на видеовызов открывает экран видео — озвучка прочтёт его название: «Видеозвонок: Анна».
+      semanticsLabel: call.phase == CallPhase.outgoing ? s.outgoingTo(who, video: call.video) : who,
       gradient: c.gradient,
       bottomSafe: layout != CallLayout.material,
       leaving: leaving,
@@ -181,8 +188,9 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       record: showRecord ? _record(call, c, recording: recording) : const SizedBox.shrink(),
       // Карточка второго звонка или строка «На удержании» — под шапкой. На невысоком экране ради неё
       // первым делом убираем аватар (кнопки, и особенно «Завершить», должны остаться на экране). Там же кнопкам
-      // строки удержания нельзя переходить во второй ряд: не поместятся с подписями — останутся значки.
-      second: SecondCallBar(palette: c, roomy: !short),
+      // строки удержания нельзя переходить во второй ряд: не поместятся с подписями — останутся значки. С клавишами
+      // донабора на невысоком экране просвет над строкой отдаём клавишам.
+      second: SecondCallBar(palette: c, roomy: !short, gap: _keypad && short ? 0 : 10),
       pad: _pad(call, c),
       // Подпись «Микрофон» не говорит, включён ли он, — озвучке экрана называем само состояние.
       mic: action(
@@ -236,19 +244,18 @@ class _CallScreenState extends ConsumerState<CallScreen> {
     );
   }
 
-  /// Подпись под именем: «Вызов…», «На удержании» или таймер разговора.
+  /// Подпись под именем: «Вызов…», «На удержании» или таймер разговора. Озвучка сама скажет, когда фаза
+  /// сменилась (собеседник ответил — «Идёт разговор»), — см. [CallStatusLine].
   Widget _status(CallInfo call, CallPalette c, {required double fontSize}) {
     final s = S.of(context);
-    final statusStyle = TextStyle(
-      fontSize: fontSize,
-      color: c.muted,
-      fontFeatures: const [FontFeature.tabularFigures()],
+    final outgoing = call.phase == CallPhase.outgoing;
+    return CallStatusLine(
+      key: const Key('call.status'),
+      word: outgoing ? s.calling : (call.held ? s.onHold : s.inCall),
+      ticking: !outgoing && !call.held,
+      since: call.since,
+      style: TextStyle(fontSize: fontSize, color: c.muted, fontFeatures: const [FontFeature.tabularFigures()]),
     );
-    return call.phase == CallPhase.outgoing
-        ? Text(s.calling, key: const Key('call.status'), style: statusStyle)
-        : call.held
-        ? Text(s.onHold, key: const Key('call.status'), style: statusStyle)
-        : CallElapsed(key: const Key('call.status'), since: call.since, style: statusStyle);
   }
 
   /// Кнопка-пометка записи разговора под именем.

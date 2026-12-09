@@ -51,8 +51,6 @@ class _De extends S {
   @override
   String get historyOutgoing => 'Ausgehend';
   @override
-  String get historyMissed => 'Verpasst';
-  @override
   String minutes(int n) => '$n Min.';
   @override
   String get yesterday => 'gestern';
@@ -79,6 +77,12 @@ class _De extends S {
   @override
   String get incomingCall => 'Eingehender Anruf';
   @override
+  String get incomingVideoCall => 'Eingehender Videoanruf';
+  @override
+  String get outgoingCall => 'Anruf';
+  @override
+  String get outgoingVideoCall => 'Ausgehender Videoanruf';
+  @override
   String get unknownCaller => 'Unbekannte Nummer';
   @override
   String get decline => 'Ablehnen';
@@ -96,6 +100,8 @@ class _De extends S {
   String get keypad => 'Tastatur';
   @override
   String get speaker => 'Lautsprecher';
+  @override
+  List<String> get buttonBreaks => const ['Tasta\u00ADtur', 'Laut\u00ADsprecher', 'Weiter\u00ADleiten'];
   @override
   String get soundOutput => 'Audioausgabe';
   @override
@@ -380,6 +386,12 @@ class _De extends S {
   String get switchOff => "Aus";
   @override
   String get backspace => "Löschen";
+  @override
+  String get eraseAll => "Alles löschen";
+  @override
+  String get typePlus => "+ eingeben";
+  @override
+  String get fillLastNumber => "Letzte Nummer einsetzen";
   @override
   String get showPassword => "Passwort anzeigen";
   @override

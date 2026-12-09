@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../l10n/strings.dart';
 import '../theme/sado_style.dart';
 import 'dial_key.dart';
 import 'min_tap_target.dart';
@@ -80,6 +81,7 @@ class DialKeyGrid extends StatelessWidget {
         foreground: foreground,
         onTap: () => onKey(k),
         onLongPress: longZeroIsPlus && k == '0' ? () => onKey('+') : null,
+        longPressHint: longZeroIsPlus && k == '0' ? S.of(context).typePlus : null,
       ),
     );
     return Column(

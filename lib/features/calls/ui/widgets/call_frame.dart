@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/l10n/strings.dart';
 import '../../../../core/theme/overlay_style.dart';
 import '../../../../core/theme/sado_style.dart';
+import '../../../../core/utils/formatting.dart';
 import '../../../../core/widgets/avatar.dart';
 import '../../../../sip/models/call_info.dart';
 
@@ -40,8 +41,10 @@ class CallGuard extends StatelessWidget {
 
 /// Для озвучки экрана (TalkBack, VoiceOver) экран звонка — отдельный «экран» со своим названием, как окно
 /// поверх приложения. Экраны звонка появляются поверх главного без смены маршрута, и без этого озвучка
-/// ничего не говорила бы, когда зазвонил входящий или вызов сменился разговором. Появился новый экран —
-/// озвучка читает [label] («Входящий звонок: Анна»); кнопки и надписи внутри остаются отдельными элементами.
+/// молчала бы, когда зазвонил входящий или начался вызов. Название читается, только когда экран появился:
+/// вызов и голосовой разговор — один экран, и ответ собеседника озвучивает строка под именем (`CallStatusLine`),
+/// а не смена [label]. Ответ на видеовызов открывает экран видео — у него своё название («Видеозвонок: Анна»).
+/// Кнопки и надписи внутри остаются отдельными элементами.
 ///
 /// Кладут внутрь [CallGuard]: у уходящего экрана название пропадает вместе со всем остальным.
 class CallScreenSemantics extends StatelessWidget {
@@ -124,7 +127,11 @@ class CallerView extends StatelessWidget {
     this.statusAbove = false,
     this.titleSize,
     this.statusGap = 6,
+    this.showNumber = true,
   });
+
+  /// Показывать ли номер под именем (если есть и имя). На экране разговора его прячут, когда мало места клавишам.
+  final bool showNumber;
 
   /// Просвет между подписью и именем.
   final double statusGap;
@@ -175,9 +182,9 @@ class CallerView extends StatelessWidget {
             ),
           ),
         ),
-        if (call.name != null && call.number.isNotEmpty) ...[
+        if (showNumber && call.name != null && call.number.isNotEmpty) ...[
           const SizedBox(height: 4),
-          Text(call.number, style: TextStyle(fontSize: 16, color: palette.muted)),
+          Text(formatNumber(call.number), style: TextStyle(fontSize: 16, color: palette.muted)),
         ],
         if (!statusAbove) ...[const SizedBox(height: 6), status],
       ],

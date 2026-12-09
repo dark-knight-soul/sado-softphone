@@ -51,8 +51,6 @@ class _Uz extends S {
   @override
   String get historyOutgoing => 'Chiquvchi';
   @override
-  String get historyMissed => 'Javobsiz';
-  @override
   String minutes(int n) => '$n daq';
   @override
   String get yesterday => 'kecha';
@@ -78,6 +76,12 @@ class _Uz extends S {
 
   @override
   String get incomingCall => 'Kiruvchi qoʻngʻiroq';
+  @override
+  String get incomingVideoCall => 'Kiruvchi videoqoʻngʻiroq';
+  @override
+  String get outgoingCall => 'Chaqiruv';
+  @override
+  String get outgoingVideoCall => 'Videochaqiruv';
   @override
   String get unknownCaller => 'Nomaʼlum raqam';
   @override
@@ -379,6 +383,12 @@ class _Uz extends S {
   String get switchOff => "Oʻchirilgan";
   @override
   String get backspace => "Oʻchirish";
+  @override
+  String get eraseAll => "Hammasini oʻchirish";
+  @override
+  String get typePlus => "«+» qoʻyish";
+  @override
+  String get fillLastNumber => "Oxirgi raqamni qoʻyish";
   @override
   String get showPassword => "Parolni koʻrsatish";
   @override

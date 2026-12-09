@@ -151,6 +151,23 @@ void main() {
     expect(find.text('Контакт удалён'), findsNothing);
   });
 
+  testWidgets('приложение само вышло из учётной записи — открытое окно контакта не остаётся поверх экрана входа', (
+    tester,
+  ) async {
+    await pumpApp(tester, saved: realAccount, savedPassword: 'secret');
+    await tester.tap(find.byKey(tabKey(AppTab.contacts)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('contacts.add')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('contact.name')), findsOneWidget);
+
+    // Выход не с экрана, а со стороны (так уходит, например, отозванная учётная запись).
+    await containerOf(tester).read(sessionProvider.notifier).signOut();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('contact.name')), findsNothing);
+    expect(find.byKey(const Key('login.submit')), findsOneWidget);
+  });
+
   testWidgets('окно контакта: «Сохранить» не попадает под полоску навигации телефона и под клавиатуру', (tester) async {
     const size = Size(390, 844);
     await pumpApp(tester, saved: demoAccount, size: size);

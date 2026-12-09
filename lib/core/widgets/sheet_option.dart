@@ -8,7 +8,14 @@ import '../theme/sado_style.dart';
 /// Озвучке экрана вариант читается одной кнопкой с названием и словом «выбрано»: на глаз выбор виден
 /// по галочке, а на слух без этого его не узнать.
 class SheetOption extends StatelessWidget {
-  const SheetOption({super.key, required this.title, required this.selected, required this.onTap, this.icon});
+  const SheetOption({
+    super.key,
+    required this.title,
+    required this.selected,
+    required this.onTap,
+    this.icon,
+    this.locale,
+  });
 
   final String title;
   final bool selected;
@@ -16,6 +23,10 @@ class SheetOption extends StatelessWidget {
 
   /// Значок слева; null — без значка.
   final IconData? icon;
+
+  /// Язык названия, если он не язык приложения (названия языков в списке выбора): озвучка прочтёт
+  /// «Deutsch» по-немецки. null — как всё приложение.
+  final Locale? locale;
 
   @override
   Widget build(BuildContext context) {
@@ -27,6 +38,9 @@ class SheetOption extends StatelessWidget {
       label: title,
       onTap: onTap,
       excludeSemantics: true,
+      // Язык держится только у своего узла: слитый со строкой списка вариант его теряет.
+      container: locale != null,
+      localeForSubtree: locale,
       child: ListTile(
         leading: leading == null ? null : Icon(leading),
         title: Text(title),

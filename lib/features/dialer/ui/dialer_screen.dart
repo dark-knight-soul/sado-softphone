@@ -97,6 +97,10 @@ class _DialerScreenState extends ConsumerState<DialerScreen> {
     // Русские буквы на клавишах — только когда приложение на русском.
     final russian = Localizations.localeOf(context).languageCode == 'ru';
     final empty = _number.isEmpty;
+    // Поле пустое, а последний номер есть — первое нажатие «Позвонить» его подставит, и озвучка скажет это
+    // заранее. Номер для повтора появляется со звонком (в том числе из истории) — поэтому следим, идёт ли звонок.
+    ref.watch(callProvider.select((c) => c != null));
+    final fillsLast = empty && ref.read(callProvider.notifier).lastDialed != null;
     // Кнопка «видеозвонок»: есть, только если АТС разрешила видео и нам, и набранному сотруднику.
     final canVideo = ref.watch(videoAllowedProvider(_number));
     // «Новый контакт» (только в стиле «Материал») предлагаем для номера, которого никто не знает. «Знаком» — как
@@ -131,6 +135,7 @@ class _DialerScreenState extends ConsumerState<DialerScreen> {
             label: s.call,
             color: p.go,
             onColor: p.onGo,
+            tapHint: fillsLast ? s.fillLastNumber : null,
             onTap: _call,
             size: keys.keySize.clamp(56.0, 72.0),
           ),

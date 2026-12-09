@@ -21,7 +21,13 @@
 //  - пропала сеть: до ответа звонок «отменён нами» с кодом 500 (408 — сервер не ответил), в разговоре — завершён
 //    с причиной «Connection Error» («Request Timeout»);
 //  - сокет оборван или переподключается: удержание и снятие с него «проходят», но re-INVITE не уходит, и библиотека
-//    чуть позже завершает разговор с «Connection Error»; отказ на REFER приходит прямо во время refer();
+//    чуть позже завершает разговор с «Connection Error»; отказ на REFER приходит прямо во время refer(); новый вызов
+//    не начинается (call() → false);
+//  - обрыв сокета обрывает запросы, ждущие ответа, — раньше, чем придёт событие DISCONNECTED: исходящий вызов, на
+//    который ещё не ответили, сразу «отменён нами» с кодом 500, разговор с неотвеченным re-INVITE чуть позже
+//    завершается «Connection Error», REFER без ответа 202 получает отказ;
+//  - перевод (REFER): сначала ответ 202 «принято», потом NOTIFY с итогом; NOTIFY после конца разговора библиотека
+//    отвергает (481) — события нет;
 //  - повторный ответ на звонок, на который уже ответили, — ошибка внутри библиотеки, которую не поймать.
 // Имена полей и методов повторяют sip_ua, поэтому не в принятом в Dart стиле.
 // ignore_for_file: non_constant_identifier_names
@@ -34,7 +40,7 @@ import 'package:sip_ua/sip_ua.dart' as sip;
 // ignore: implementation_imports
 import 'package:sip_ua/src/event_manager/event_manager.dart' show EventManager;
 // ignore: implementation_imports
-import 'package:sip_ua/src/event_manager/events.dart' show ErrorCause;
+import 'package:sip_ua/src/event_manager/events.dart' show ErrorCause, EventType;
 // ignore: implementation_imports
 import 'package:sip_ua/src/event_manager/refer_events.dart';
 // ignore: implementation_imports
@@ -66,7 +72,8 @@ class FakeHelper extends Fake implements sip.SIPUAHelper {
   /// Сколько раз просили повторить регистрацию.
   int registers = 0;
 
-  /// Есть ли соединение с сервером: без него вызов не начинается (call возвращает false).
+  /// Библиотека готова начать вызов. false — call() возвращает false, как без соединения с сервером; то же
+  /// бывает само, пока сокет оборван ([transportUp]).
   bool online = true;
 
   /// Что бросить из call() — «библиотека упала».
@@ -165,7 +172,8 @@ class FakeHelper extends Fake implements sip.SIPUAHelper {
     }
     final error = callError;
     if (error != null) throw error;
-    if (!online) return false;
+    // Как helper.call() в sip_ua: без сокета (_ua.isConnected()) вызов не начинается.
+    if (!online || !transportUp) return false;
     dials.add(FakeDial(target, voiceOnly, mediaStream, customOptions));
     return true;
   }
@@ -200,12 +208,18 @@ class FakeHelper extends Fake implements sip.SIPUAHelper {
   bool get transportUp =>
       _transport != sip.TransportStateEnum.DISCONNECTED && _transport != sip.TransportStateEnum.CONNECTING;
 
+  /// Как SIPUAHelper.connected (ua.dart, isConnected()): сокет на связи прямо сейчас. При обрыве это «нет» уже тогда,
+  /// когда библиотека срывает звонки, — до события DISCONNECTED ([transport]).
+  @override
+  bool get connected => transportUp;
+
   /// Зарегистрированы ли мы (в sip_ua — Registrator._registered): от этого зависит, придёт ли «регистрация снята».
   bool _registered = false;
 
   /// Событие соединения с сервером. Обрыв (DISCONNECTED) — как в sip_ua:
-  ///  - следом «регистрация снята», если регистрация была (ua.dart, onTransportDisconnect():
-  ///    _registrator.onTransportClosed());
+  ///  - сначала ошибку получают запросы, ждущие ответа (ua.dart, onTransportDisconnect():
+  ///    transaction.onTransportError()), — см. [FakeSession._transportLost];
+  ///  - следом «регистрация снята», если регистрация была (там же: _registrator.onTransportClosed());
   ///  - через [reconnectGap] — попытка переподключиться (socket_transport.dart, _reconnect() → connect():
   ///    событие CONNECTING), если библиотеку не остановили и тест за это время сам не объявил другое состояние.
   ///    Соединится ли она, решает тест (CONNECTED или снова DISCONNECTED).
@@ -213,6 +227,16 @@ class FakeHelper extends Fake implements sip.SIPUAHelper {
     _transport = state;
     _reconnect?.cancel();
     _reconnect = null;
+    if (state == sip.TransportStateEnum.DISCONNECTED) {
+      // Ответов на re-INVITE по оборванному сокету уже не будет.
+      for (final timer in _reofferAnswers) {
+        timer.cancel();
+      }
+      _reofferAnswers.clear();
+      for (final call in calls.toList()) {
+        call.session._transportLost();
+      }
+    }
     for (final l in _listeners.toList()) {
       l.transportStateChanged(sip.TransportState(state));
     }
@@ -574,6 +598,25 @@ class FakeSession extends Fake implements RTCSession {
   /// АТС ответила на наш re-INVITE: можно снова удерживать и снимать с удержания.
   void answerReoffer() => reofferPending = false;
 
+  /// Сокет оборвался ([FakeHelper.transport]). Как в sip_ua: неотвеченный re-INVITE получает ошибку связи, и сессия
+  /// завершает разговор (rtc_session.dart, onTransportError() → terminate(); конец приходит чуть позже), а REFER
+  /// без ответа 202 — отказ (refer_subscriber.dart: EventOnTransportError → _requestFailed). Исходящий вызов без
+  /// ответа срывается сразу: «Canceled», 500 (там же, terminate() до ответа). В sip_ua так бывает, если INVITE уже
+  /// ушёл; если ещё нет — тот же итог чуть позже, при попытке его отправить. Подделка не различает.
+  void _transportLost() {
+    for (final subscriber in _refersWaiting.toList()) {
+      _refersWaiting.remove(subscriber);
+      subscriber.emit(EventReferRequestFailed());
+    }
+    if (!ended && !established && _call.direction == sip.Direction.outgoing) {
+      _call._helper.lostNetwork(_call);
+      return;
+    }
+    if (!reofferPending) return;
+    reofferPending = false;
+    scheduleMicrotask(() => _call._helper.lostNetwork(_call));
+  }
+
   void _sendReoffer() {
     final helper = _call._helper;
     if (!helper.transportUp) {
@@ -678,6 +721,9 @@ class FakeSession extends Fake implements RTCSession {
   /// Ход последнего перевода: через него тест присылает ответ АТС.
   ReferSubscriber? lastRefer;
 
+  /// REFER, на которые АТС ещё не ответила ни 202, ни отказом: их обрывает обрыв сокета ([_transportLost]).
+  final _refersWaiting = <ReferSubscriber>{};
+
   /// Метки разговора — из них собирается заголовок Replaces.
   String? callId = 'call-id';
   String? fromTag = 'from-tag';
@@ -765,18 +811,42 @@ class FakeSession extends Fake implements RTCSession {
     final subscriber = lastRefer = ReferSubscriber(this);
     final handlers = options?['eventHandlers'];
     if (handlers is EventManager) subscriber.addAllEventHandlers(handlers);
-    if (!_call._helper.transportUp) subscriber.emit(EventReferRequestFailed());
+    if (_call._helper.transportUp) {
+      _refersWaiting.add(subscriber);
+    } else {
+      subscriber.emit(EventReferRequestFailed());
+    }
     return subscriber;
   }
 
-  /// АТС сообщила, что перевод удался (NOTIFY с 200).
-  void referAccepted() => lastRefer!.emit(EventReferAccepted());
+  /// АТС взялась за перевод (ответ 202 на REFER); итог придёт позже — NOTIFY ([referAccepted], [referFailed]).
+  /// Если после 202 АТС сама закрыла нашу ветку, перевод состоялся; отказ приходит как 202 и NOTIFY с ошибкой, без BYE.
+  /// Сама подделка BYE после 202 не шлёт — тест присылает его сам ([FakeHelper.end]).
+  void referRequestAccepted() {
+    final subscriber = lastRefer!;
+    if (_refersWaiting.remove(subscriber)) subscriber.emit(EventReferRequestSucceeded());
+  }
 
-  /// АТС сообщила, что новая сторона не ответила или отказала (NOTIFY с 4xx–6xx).
-  void referFailed() => lastRefer!.emit(EventReferFailed());
+  /// АТС сообщила, что перевод удался (NOTIFY с 200). Ответ 202 на REFER, если его ещё не было, приходит раньше.
+  void referAccepted() => _notifyRefer(EventReferAccepted());
+
+  /// АТС сообщила, что новая сторона не ответила или отказала (NOTIFY с 4xx–6xx); 202 — тоже раньше.
+  void referFailed() => _notifyRefer(EventReferFailed());
+
+  /// NOTIFY о ходе перевода. После конца разговора библиотека отвечает на него 481 и событий не шлёт: подписки
+  /// на ход перевода она забыла (rtc_session.dart, _close(): _referSubscribers.clear()).
+  void _notifyRefer(EventType event) {
+    if (ended) return;
+    referRequestAccepted();
+    lastRefer!.emit(event);
+  }
 
   /// АТС отказала в самом переводе (ответ на REFER — 403, 501 и т. п.).
-  void referRejected() => lastRefer!.emit(EventReferRequestFailed());
+  void referRejected() {
+    final subscriber = lastRefer!;
+    _refersWaiting.remove(subscriber);
+    subscriber.emit(EventReferRequestFailed());
+  }
 
   @override
   NameAddrHeader? get remote_identity => NameAddrHeader(sip.URI('sip', _call.number, 'pbx.test'), _call.name);

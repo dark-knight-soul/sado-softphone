@@ -13,6 +13,7 @@ import '../features/calls/state/call_failure_provider.dart';
 import '../features/calls/state/other_call_controller.dart';
 import '../features/calls/ui/call_screen.dart';
 import '../features/calls/ui/incoming_call_screen.dart';
+import '../features/calls/ui/widgets/call_screen_exit.dart';
 import '../session/session_controller.dart';
 import '../sip/models/call_failure.dart';
 import '../sip/models/call_info.dart';
@@ -68,10 +69,13 @@ class RootView extends ConsumerWidget {
       FocusManager.instance.primaryFocus?.unfocus();
     }
 
-    // Вышли из учётной записи — сообщения внизу экрана, оставшиеся от неё, убираем. Иначе «Контакт удалён ·
-    // Вернуть» (а с программой чтения с экрана оно само не уходит) висело бы уже на экране входа.
+    // Вышли из учётной записи (сами или приложение вышло само) — сообщения внизу экрана и открытые окна,
+    // оставшиеся от неё, убираем. Иначе «Контакт удалён · Вернуть» (а с программой чтения с экрана оно само
+    // не уходит) или окно контакта висели бы уже поверх экрана входа.
     ref.listen(sessionProvider.select((a) => a != null), (was, now) {
-      if (was == true && !now) ScaffoldMessenger.of(context).clearSnackBars();
+      if (was != true || now) return;
+      ScaffoldMessenger.of(context).clearSnackBars();
+      closeOverlays();
     });
     // Слушатель и так срабатывает только при смене значения — сравнивать прежнее с новым не нужно.
     ref.listen(callProvider.select((c) => c?.id), (_, _) => closeOverlays());
@@ -106,14 +110,18 @@ class RootView extends ConsumerWidget {
           // Экран звонка лежит поверх главного. Пока он на виду, озвучка экрана не должна «видеть» под ним
           // клавиши набора и вкладки: на глаз их нет, а палец с озвучкой на них попадал бы.
           // Экраны звонка появляются и уходят плавно. Уходящий экран дорисовывает свой последний звонок
-          // (сам звонок к этому времени уже пропал) и ничего не нажимает — так устроены сами экраны.
+          // и ничего не нажимает — так устроены сами экраны. Что он уходит, экран узнаёт и от самого
+          // переключателя ([CallScreenExit]): пока он гаснет, такой же звонок мог прийти снова.
           BlockSemantics(
             blocking: phase != null,
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),
               // Своя обёртка без ключа: стандартная берёт ключ у самого экрана, и когда такой же экран возвращается,
               // пока прежний ещё гаснет (два входящих подряд), на виду оказываются два одинаковых ключа — ошибка.
-              transitionBuilder: (child, animation) => FadeTransition(opacity: animation, child: child),
+              transitionBuilder: (child, animation) => FadeTransition(
+                opacity: animation,
+                child: CallScreenExit(animation: animation, child: child),
+              ),
               child: switch (phase) {
                 null => const SizedBox.shrink(key: ValueKey('call.none')),
                 CallPhase.incoming => const IncomingCallScreen(key: ValueKey('call.incoming')),

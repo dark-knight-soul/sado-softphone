@@ -22,6 +22,7 @@ List<String> _sample(S s) => [
   s.today,
   s.yesterdayTitle,
   s.incomingCall,
+  s.incomingVideoCall,
   s.missedCallTitle,
   s.searchHint,
   s.transferTitle,
@@ -69,6 +70,13 @@ void main() {
       expect(s.caller(null, ''), s.unknownCaller, reason: code);
       // Названия для озвучки: экран входящего и карточка второго звонка — с именем звонящего.
       expect(s.incomingFrom('Анна'), allOf(contains(s.incomingCall), contains('Анна')), reason: code);
+      expect(s.incomingFrom('Анна', video: true), allOf(contains(s.incomingVideoCall), contains('Анна')), reason: code);
+      // Входящий видеозвонок и уже идущий видеоразговор называются по-разному: иначе ответ не слышен по названию.
+      expect(s.incomingFrom('Анна', video: true), isNot(s.videoCallWith('Анна')), reason: code);
+      expect(s.outgoingTo('Анна'), allOf(contains(s.outgoingCall), contains('Анна')), reason: code);
+      // Исходящее видео называется не так, как входящее: иначе по названию экрана их не различить.
+      expect(s.outgoingTo('Анна', video: true), allOf(contains(s.outgoingVideoCall), contains('Анна')), reason: code);
+      expect(s.outgoingVideoCall, isNot(s.videoCall), reason: code);
       expect(s.secondCallFrom('Анна'), allOf(contains(s.secondCall), contains('Анна')), reason: code);
       for (final id in SadoStyleId.values) {
         expect(s.styleName(id).trim(), isNotEmpty, reason: '$code, стиль ${id.name}');

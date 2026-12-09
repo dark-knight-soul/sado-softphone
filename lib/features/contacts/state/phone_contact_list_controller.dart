@@ -9,6 +9,7 @@ import '../../../core/settings/settings_controller.dart';
 import '../../../core/utils/ref_listen.dart';
 import '../../../platform/phone_book_provider.dart';
 import '../../../session/session_controller.dart';
+import 'phone_contacts_denied_controller.dart';
 
 /// Контакты телефона предлагаются тому, кто вошёл, — кроме демонстрационной учётной записи.
 ///
@@ -39,8 +40,9 @@ class PhoneContactListController extends Notifier<List<Contact>> {
     final on = ref.read(settingsProvider).phoneContacts;
     if (!on || !phoneContactsAvailable(ref.read(sessionProvider))) return;
     final source = ref.read(phoneBookProvider);
+    final granted = await source.granted();
     final List<Contact> loaded;
-    if (!await source.granted()) {
+    if (!granted) {
       loaded = const [];
     } else {
       final raw = await source.list();
@@ -49,6 +51,7 @@ class PhoneContactListController extends Notifier<List<Contact>> {
     // Пока ждали телефон, человек мог выключить показ, выйти из учётной записи или закрыть приложение.
     if (!ref.mounted || !ref.read(settingsProvider).phoneContacts) return;
     if (!phoneContactsAvailable(ref.read(sessionProvider))) return;
+    ref.read(phoneContactsDeniedProvider.notifier).report(denied: !granted);
     // Адресная книга перечитывается при каждом возвращении в приложение и всегда приходит новым списком.
     // Если в ней ничего не поменялось, прежний список оставляем: иначе каждый раз заново пересчитывались бы
     // разделы контактов, имена в звонках и истории — всё, что от него зависит.
@@ -73,7 +76,13 @@ class PhoneContactListController extends Notifier<List<Contact>> {
   /// false — телефон не дал читать контакты (экран скажет об этом человеку), true — разрешение есть.
   Future<bool> enable() async {
     if (!await ref.read(phoneBookProvider).request()) return false;
-    if (ref.mounted) ref.read(settingsProvider.notifier).setPhoneContacts(true);
+    if (!ref.mounted) return true;
+    if (ref.read(settingsProvider).phoneContacts) {
+      // Показ и так включён, доступ вернули: настройка не меняется, сама книга не перечитается — читаем здесь.
+      await refresh();
+    } else {
+      ref.read(settingsProvider.notifier).setPhoneContacts(true);
+    }
     return true;
   }
 }

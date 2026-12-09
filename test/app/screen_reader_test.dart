@@ -38,6 +38,10 @@ class _IconPhone extends NoopCallKeeper {
 /// (вкладка, значок): поиск идёт от него вверх, до ближайшего описания для озвучки.
 SemanticsNode _node(WidgetTester tester, String key) => tester.getSemantics(find.byKey(Key(key)));
 
+/// То же для клавиши набора: ключ стоит на её рамке, а описание для озвучки — внутри, у самого нажимаемого места.
+SemanticsNode _keyNode(WidgetTester tester, String key) =>
+    tester.getSemantics(find.descendant(of: find.byKey(Key(key)), matching: find.byType(InkWell)));
+
 /// Что услышит человек про единственный на экране элемент с названием [label].
 SemanticsNode _named(String label) => find.semantics.byLabel(label).evaluate().single;
 
@@ -163,9 +167,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 400));
     expect(find.byKey(const Key('call.video')), findsOneWidget);
-    // Экран видео — тоже свой «экран» для озвучки, с именем собеседника, как обычный экран разговора.
-    expect(_screenNames(), [tester.widget<Text>(find.byKey(const Key('call.video.name'))).data]);
     final s = _strings(tester);
+    // Экран видео — тоже свой «экран» для озвучки: «Видеозвонок: имя».
+    expect(_screenNames(), [s.videoCallWith(tester.widget<Text>(find.byKey(const Key('call.video.name'))).data!)]);
     expect(_named(s.micOn), isSemantics(isButton: true, hasTapAction: true));
     expect(_named(s.speaker), isSemantics(isButton: true, isToggled: true));
     expect(_named(s.hangUp), isSemantics(isButton: true));
@@ -285,6 +289,165 @@ void main() {
     expect(_screenNames(), isNot(contains('Азиз Каримов')));
     semantics.dispose();
   });
+
+  testWidgets('входящий с видео: название экрана — «Входящий видеозвонок: имя», после ответа — «Видеозвонок: имя»', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final engine = await _start(tester);
+    final s = _strings(tester);
+    // «Видео» в названии — при ответе включится своя камера, человек должен знать это заранее.
+    expect(s.incomingFrom('Азиз Каримов', video: true), 'Входящий видеозвонок: Азиз Каримов');
+    engine
+      ..videoAllowed = true
+      ..simulateIncoming(number: '1002', name: 'Азиз Каримов', video: true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(_screenNames(), [s.incomingFrom('Азиз Каримов', video: true)]);
+
+    // Ответили — экран разговора с видео называется иначе: по смене названия слышно, что разговор начался.
+    engine.accept();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byKey(const Key('call.video')), findsOne);
+    expect(_screenNames(), [s.videoCallWith('Азиз Каримов')]);
+    expect(s.videoCallWith('Азиз Каримов'), isNot(s.incomingFrom('Азиз Каримов', video: true)));
+    engine.hangUp();
+    await tester.pumpAndSettle();
+    semantics.dispose();
+  });
+
+  testWidgets('исходящий: название экрана — «Вызов: имя», после ответа экран называет собеседника', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _start(tester);
+    final s = _strings(tester);
+    expect(s.outgoingTo('Азиз Каримов'), 'Вызов: Азиз Каримов');
+    for (final d in '1002'.split('')) {
+      await tester.tap(find.byKey(Key('key.$d')));
+    }
+    await tester.tap(find.byKey(const Key('dialer.call')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(_screenNames(), [s.outgoingTo('Азиз Каримов')]);
+    await tester.pump(untilDemoAnswers);
+    expect(_screenNames(), ['Азиз Каримов']);
+    semantics.dispose();
+  });
+
+  testWidgets('строка под именем — «живая область»: ответ озвучка скажет сама, а тиканье таймера — нет', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await _start(tester);
+    final s = _strings(tester);
+    for (final d in '1002'.split('')) {
+      await tester.tap(find.byKey(Key('key.$d')));
+    }
+    await tester.tap(find.byKey(const Key('dialer.call')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    SemanticsNode status() => tester.getSemantics(find.byKey(const Key('call.status')));
+    expect(status(), isSemantics(label: s.calling, value: '', isLiveRegion: true));
+    final node = status().id;
+
+    // Собеседник ответил: экран тот же (его название заново не читается), а у строки сменилась подпись — мосты
+    // Android и iOS объявляют живую область по смене подписи. Узел тот же: новый узел с живой областью мосты
+    // объявили бы ещё раз, и при перестройке экрана фаза звучала бы лишний раз.
+    await tester.pump(untilDemoAnswers);
+    expect(status(), isSemantics(label: s.inCall, isLiveRegion: true));
+    expect(status().id, node);
+    expect(status().value, matches(RegExp(r'^\d\d:\d\d$')));
+
+    // Таймер тикает в значении (value), подпись та же — каждую секунду озвучка его не читает.
+    final before = status().value;
+    await tester.pump(const Duration(seconds: 1));
+    expect(status(), isSemantics(label: s.inCall, isLiveRegion: true));
+    expect(status().value, isNot(before));
+    expect(status().id, node);
+
+    // Удержание — другая фаза: подпись меняется, время не называется (на экране его нет).
+    await _press(tester, 'call.hold');
+    expect(status(), isSemantics(label: s.onHold, value: '', isLiveRegion: true));
+    expect(status().id, node);
+    await _press(tester, 'call.hold');
+    expect(status(), isSemantics(label: s.inCall, isLiveRegion: true));
+    expect(status().id, node);
+    containerOf(tester).read(callProvider.notifier).hangUp();
+    await tester.pumpAndSettle();
+    semantics.dispose();
+  });
+
+  testWidgets('исходящий с видео: экран — «Видеовызов: имя», после ответа экран видео — «Видеозвонок: имя»', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    await _start(tester);
+    final s = _strings(tester);
+    expect(s.outgoingTo('Азиз Каримов', video: true), 'Видеовызов: Азиз Каримов');
+    containerOf(tester).read(callProvider.notifier).dial('1002', name: 'Азиз Каримов', video: true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(_screenNames(), [s.outgoingTo('Азиз Каримов', video: true)]);
+
+    // Собеседник ответил — открылся экран видео. Строки под именем там нет, поэтому о начале разговора говорит
+    // само название нового экрана: «Видеозвонок: имя», а не одно имя.
+    expect(s.videoCallWith('Азиз Каримов'), 'Видеозвонок: Азиз Каримов');
+    await tester.pump(untilDemoAnswers);
+    expect(find.byKey(const Key('call.video')), findsOne);
+    expect(_screenNames(), [s.videoCallWith('Азиз Каримов')]);
+    containerOf(tester).read(callProvider.notifier).hangUp();
+    await tester.pumpAndSettle();
+    semantics.dispose();
+  });
+
+  testWidgets(
+    'строка «На удержании» — «живая область»: кто на удержании, озвучка говорит сама, и после «Переключить»',
+    (tester) async {
+      final semantics = tester.ensureSemantics();
+      final engine = await _start(tester);
+      await startTwoCalls(tester, engine);
+      final s = _strings(tester);
+      final strip = find.byKey(const Key('call.other.title'));
+      // Ответили на второй — первый ушёл на удержание, строка появилась и называет его сама.
+      expect(tester.getSemantics(strip), isSemantics(label: '${s.onHold}: Азиз Каримов', isLiveRegion: true));
+      // Своя ячейка: кнопки строки — отдельные элементы, в название строки они не попадают.
+      expect(_named(s.swapCalls), isSemantics(isButton: true, isLiveRegion: false));
+
+      await _press(tester, 'call.swap');
+      expect(tester.getSemantics(strip), isSemantics(label: '${s.onHold}: Склад', isLiveRegion: true));
+      engine.hangUp();
+      engine.hangUp();
+      await tester.pumpAndSettle();
+      semantics.dispose();
+    },
+  );
+
+  // Клавиши донабора открыли и закрыли — строка под именем и строка «На удержании» остаются теми же узлами.
+  // Новый узел с живой областью оба моста объявили бы заново: «Идёт разговор», «На удержании: Азиз Каримов».
+  for (final style in SadoStyleId.values) {
+    testWidgets('стиль «${style.name}»: клавиши донабора не пересоздают живые области под именем', (tester) async {
+      final semantics = tester.ensureSemantics();
+      final engine = await _start(tester, style: style);
+      await startTwoCalls(tester, engine);
+      int id(String key) => tester.getSemantics(find.byKey(Key(key))).id;
+      final status = id('call.status');
+      final strip = id('call.other.title');
+
+      await _press(tester, 'call.keypad');
+      expect(find.byKey(const Key('call.keypadClose')), findsOne);
+      expect(id('call.status'), status);
+      expect(id('call.other.title'), strip);
+
+      await _press(tester, 'call.keypadClose');
+      expect(find.byKey(const Key('call.keypadClose')), findsNothing);
+      expect(id('call.status'), status);
+      expect(id('call.other.title'), strip);
+      engine.hangUp();
+      engine.hangUp();
+      await tester.pumpAndSettle();
+      semantics.dispose();
+    });
+  }
 
   testWidgets('карточка второго звонка: озвучка читает её сама, «Отклонить» и «Ответить» — кнопки с названием', (
     tester,
@@ -514,6 +677,21 @@ void main() {
     semantics.dispose();
   });
 
+  testWidgets('долгое нажатие подсказано озвучке: «Стереть» — стереть всё, «0» — поставить «+»', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _start(tester);
+    final s = _strings(tester);
+    await _press(tester, 'key.1');
+    expect(_named(s.backspace), isSemantics(isButton: true, hasLongPressAction: true, onLongPressHint: s.eraseAll));
+    expect(
+      _keyNode(tester, 'key.0'),
+      isSemantics(isButton: true, hasLongPressAction: true, onLongPressHint: s.typePlus),
+    );
+    // У остальных клавиш долгого нажатия нет — и подсказки тоже.
+    expect(_keyNode(tester, 'key.5').hintOverrides?.onLongPressHint, isNull);
+    semantics.dispose();
+  });
+
   testWidgets('строка своего контакта — одна остановка: «позвонить» нажатием, «изменить» и «удалить» действиями', (
     tester,
   ) async {
@@ -565,7 +743,9 @@ void main() {
     await _press(tester, 'call.transfer');
     await tester.pumpAndSettle();
     await _press(tester, 'transfer.key.1');
-    expect(_named(_strings(tester).backspace), isSemantics(isButton: true, hasTapAction: true));
+    final s = _strings(tester);
+    expect(_named(s.backspace), isSemantics(isButton: true, hasTapAction: true, onLongPressHint: s.eraseAll));
+    expect(_keyNode(tester, 'transfer.key.0'), isSemantics(onLongPressHint: s.typePlus));
     semantics.dispose();
   });
 
@@ -683,6 +863,68 @@ void main() {
     semantics.dispose();
   });
 
+  // Мягкий перенос (U+00AD) нужен только для рисования подписей под кнопками разговора. В то, что слышит
+  // человек, он попадать не должен — ни с кнопок, ни из окон, где те же слова стоят без кнопок.
+  testWidgets('мягкий перенос не попадает в озвучку: разговор, окно звука, перевод и видео (de, it, ru)', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final shy = String.fromCharCode(0xAD);
+    List<String> withShy() => [
+      for (final node in find.semantics.byPredicate((node) {
+        final d = node.getSemanticsData();
+        return [d.label, d.value, d.hint, d.tooltip].any((text) => text.contains(shy));
+      }).evaluate())
+        node.label,
+    ];
+    Future<void> close() async {
+      Navigator.of(tester.element(find.byType(BottomSheet))).pop();
+      await tester.pumpAndSettle();
+    }
+
+    for (final lang in ['de', 'it', 'ru']) {
+      final s = S.byCode(lang);
+      // В этих языках у части подписей под кнопками правда есть перенос — проверка не впустую.
+      expect([s.mic, s.keypad, s.speaker, s.transfer].map(s.buttonLabel).where((t) => t.contains(shy)), isNotEmpty);
+      final engine = SpyEngine(extraRoutes: const [AudioRoute(AudioKind.bluetooth, 'Buds')]);
+      await pumpApp(tester, saved: {...demoAccount, 'lang': lang}, engine: (_) => engine);
+      containerOf(tester).read(callProvider.notifier).dial('1002');
+      await tester.pump(untilDemoAnswers);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(withShy(), isEmpty, reason: '$lang: разговор');
+      // А под самой кнопкой «Динамик» на немецком и итальянском перенос остался.
+      final speakerText = find.descendant(of: find.byKey(const Key('call.speaker')), matching: find.byType(Text));
+      expect(tester.widget<Text>(speakerText).data, s.buttonLabel(s.speaker));
+
+      await _press(tester, 'call.speaker');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('output.speaker')), findsOne);
+      expect(withShy(), isEmpty, reason: '$lang: окно звука');
+      await close();
+
+      await _press(tester, 'call.transfer');
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('transfer.submit')), findsOne);
+      expect(withShy(), isEmpty, reason: '$lang: окно перевода');
+      await close();
+      engine.hangUp();
+      await tester.pumpAndSettle();
+
+      engine
+        ..videoAllowed = true
+        ..simulateIncoming(number: '1002', video: true)
+        ..accept();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.byKey(const Key('call.video')), findsOne);
+      expect(withShy(), isEmpty, reason: '$lang: видеозвонок');
+      engine.hangUp();
+      await tester.pumpAndSettle();
+    }
+    semantics.dispose();
+  });
+
   for (final style in const [SadoStyleId.emerald, SadoStyleId.cupertino, SadoStyleId.material]) {
     testWidgets('разговор в стиле «${style.name}»: «Завершить» озвучка читает один раз', (tester) async {
       final semantics = tester.ensureSemantics();
@@ -731,14 +973,36 @@ void main() {
     await tester.tap(find.byKey(tabKey(AppTab.dial)));
     await tester.pumpAndSettle();
     await _call(tester, '1002');
+    // Пометка — переключатель: озвучка говорит и надпись, и «вкл/выкл».
     expect(
       tester.getSemantics(find.byKey(const Key('call.record'))),
-      isSemantics(isButton: true, hasTapAction: true, label: s.record),
+      isSemantics(isButton: true, hasTapAction: true, label: s.record, hasToggledState: true, isToggled: false),
+    );
+    await _press(tester, 'call.record');
+    expect(
+      tester.getSemantics(find.byKey(const Key('call.record'))),
+      isSemantics(isButton: true, label: s.recordingOn, hasToggledState: true, isToggled: true),
     );
     semantics.dispose();
   });
 
-  testWidgets('история: значок направления звонка назван — входящий, исходящий, пропущенный', (tester) async {
+  testWidgets('список языков: название языка озвучка читает на нём самом («Deutsch» — по-немецки)', (tester) async {
+    final semantics = tester.ensureSemantics();
+    await _start(tester);
+    await tester.tap(find.byKey(tabKey(AppTab.more)));
+    await tester.pumpAndSettle();
+    await revealSetting(tester, find.byKey(const Key('settings.language')));
+    await tester.tap(find.byKey(const Key('settings.language')));
+    await tester.pumpAndSettle();
+    for (final MapEntry(key: code, value: name) in S.languageNames.entries) {
+      expect(_named(name).getSemanticsData().locale, Locale(code), reason: name);
+    }
+    // «Как в телефоне» написано на языке приложения — своего языка у варианта нет.
+    expect(_named(_strings(tester).langSystem).getSemanticsData().locale, isNull);
+    semantics.dispose();
+  });
+
+  testWidgets('история: значок направления назван — входящий, исходящий; «пропущен» звучит один раз', (tester) async {
     final semantics = tester.ensureSemantics();
     await _start(tester);
     await tester.tap(find.byKey(tabKey(AppTab.history)));
@@ -748,8 +1012,11 @@ void main() {
     // с имени: инициалы с аватара не зачитываются.
     Finder row(String name, String direction) => find.bySemanticsLabel(RegExp('^$name\n$direction\n'));
     expect(row('Азиз Каримов', s.historyOutgoing), findsOneWidget);
-    expect(row('Дилноза Юсупова', s.historyMissed), findsOneWidget);
     expect(row('Склад', s.historyIncoming), findsOneWidget);
+    // У пропущенного значок без названия: «пропущен» уже написано в строке (раньше звучало «Пропущенный …
+    // пропущен»).
+    final missed = tester.getSemantics(find.bySemanticsLabel(RegExp('^Дилноза Юсупова\n')));
+    expect(RegExp(s.missed, caseSensitive: false).allMatches(missed.label), hasLength(1), reason: missed.label);
     semantics.dispose();
   });
 

@@ -1,5 +1,6 @@
-# Проверка каждого изменения: анализатор, формат кода, тесты Dart; сборка APK обеих сборок (foss и gms) и тесты
-# Kotlin; сборка веб-версии. Четыре задачи идут параллельно; красная любая — изменение сливать нельзя.
+# Проверка каждого изменения: анализатор, формат кода, тесты Dart; сборка APK обеих сборок (foss и gms; у foss —
+# ещё и выпуск, со сжатием кода R8) и тесты Kotlin; сборка веб-версии. Четыре задачи идут параллельно; красная
+# любая — изменение сливать нельзя.
 name: CI
 
 on:
@@ -58,9 +59,10 @@ jobs:
       - run: flutter test
 
   android:
-    name: Сборка APK (foss, отладочная) и тесты Kotlin
+    name: Сборка APK (foss, отладочная и выпуск) и тесты Kotlin
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    # Две сборки APK подряд; запас — на медленную машину.
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
 
@@ -89,6 +91,11 @@ jobs:
       - name: Тесты Kotlin
         working-directory: android
         run: ./gradlew :app:testFossDebugUnitTest
+
+      # Сборка выпуска: только в ней работает сжатие кода R8, и только она поймает правило, которое выкинет нужный
+      # класс (тогда APK собирается, а приложение падает на телефоне). Ключа выпуска здесь нет — подпись отладочная
+      # (android/app/build.gradle.kts); такой APK никто не публикует.
+      - run: flutter build apk --flavor foss --release
 
   android-gms:
     name: Сборка APK (gms, отладочная, с ненастоящими настройками Firebase)

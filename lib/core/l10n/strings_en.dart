@@ -51,8 +51,6 @@ class _En extends S {
   @override
   String get historyOutgoing => 'Outgoing';
   @override
-  String get historyMissed => 'Missed';
-  @override
   String minutes(int n) => '$n min';
   @override
   String get yesterday => 'yesterday';
@@ -78,6 +76,12 @@ class _En extends S {
 
   @override
   String get incomingCall => 'Incoming call';
+  @override
+  String get incomingVideoCall => 'Incoming video call';
+  @override
+  String get outgoingCall => 'Calling';
+  @override
+  String get outgoingVideoCall => 'Video calling';
   @override
   String get unknownCaller => 'Unknown number';
   @override
@@ -377,6 +381,12 @@ class _En extends S {
   String get switchOff => "Off";
   @override
   String get backspace => "Erase";
+  @override
+  String get eraseAll => "Erase all";
+  @override
+  String get typePlus => "Type +";
+  @override
+  String get fillLastNumber => "Fill in the last number";
   @override
   String get showPassword => "Show password";
   @override

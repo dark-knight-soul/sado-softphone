@@ -22,11 +22,12 @@ class RecordPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final s = S.of(context);
     return MinTapTarget(
-      // Для озвучки экрана: это кнопка (на вид — просто надпись в «пилюле»); что она сейчас значит, говорит
-      // сама надпись — «Записать» или «Идёт запись».
+      // Для озвучки экрана: это кнопка-переключатель (на вид — просто надпись в «пилюле»). Надпись — «Записать»
+      // или «Идёт запись», а «вкл/выкл» озвучка скажет и сразу после нажатия.
       child: Semantics(
         button: true,
         enabled: onTap != null,
+        toggled: on,
         child: Material(
           key: const Key('call.record'),
           color: on ? palette.hangup.withValues(alpha: 0.18) : palette.surface,

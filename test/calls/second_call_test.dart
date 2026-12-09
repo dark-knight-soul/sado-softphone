@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:sado/core/models/history_entry.dart';
 import 'package:sado/core/theme/style_ids.dart';
+import 'package:sado/features/calls/ui/widgets/call_frame.dart';
 import 'package:sado/features/history/state/history_controller.dart';
 import 'package:sado/sip/models/call_info.dart';
 
@@ -600,5 +601,41 @@ void main() {
     expect(tester.takeException(), isNull);
     await tester.pumpAndSettle();
     expect(find.text('Входящий звонок'), findsNothing);
+  });
+
+  testWidgets('новый входящий, пока гаснет экран прежнего: гаснущий не «оживает», название и нажатия — у нового', (
+    tester,
+  ) async {
+    final semantics = tester.ensureSemantics();
+    final engine = SpyEngine();
+    await pumpApp(tester, saved: demoAccount, engine: (_) => engine);
+    await ringIn(tester);
+    final first = engine.call.value!.id;
+
+    engine.hangUp();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    engine.simulateIncoming(number: '1005', name: 'Склад');
+    final second = engine.call.value!.id;
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    // На виду оба экрана, но название экрана для озвучки — одно, нового звонка.
+    final names = find.semantics.byPredicate((node) => node.getSemanticsData().flagsCollection.namesRoute);
+    expect([for (final node in names.evaluate()) node.label], ['Входящий звонок: Склад']);
+    // Гаснущий дорисовывает свой прежний звонок, а не новый.
+    expect(find.byKey(ValueKey('answer.$first')), findsOneWidget);
+    expect(find.byKey(ValueKey('answer.$second')), findsOneWidget);
+    // Нажатия принимает только новый экран: гаснущий (он ниже, первый по порядку) их перехватывает.
+    expect([for (final guard in tester.widgetList<CallGuard>(find.byType(CallGuard))) guard.leaving], [true, false]);
+    // И озвучке видна одна кнопка «Принять» — нового звонка.
+    tester.semantics.tap(find.semantics.byLabel('Принять'));
+    await tester.pump();
+    expect(engine.call.value?.id, second);
+    expect(engine.call.value?.phase, CallPhase.active);
+
+    engine.hangUp();
+    await tester.pumpAndSettle();
+    semantics.dispose();
   });
 }

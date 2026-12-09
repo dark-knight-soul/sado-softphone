@@ -110,7 +110,10 @@ class SipConnection {
 
   /// Сокет до сервера на связи: по нему уходят re-INVITE и REFER. Смотрим на события соединения, а не на [status]:
   /// при отказе во входе посреди разговора ([_stopWhenIdle]) «на связи» нет, а сокет жив и разговор идёт.
-  bool get transportUp => _started && _transportUp;
+  /// Спрашиваем и саму библиотеку: при обрыве она сперва срывает звонки (вызов без ответа — сразу FAILED), а событие
+  /// DISCONNECTED шлёт потом (ua.dart, onTransportDisconnect()). Иначе удержанный, вставший на место сорвавшегося
+  /// вызова, снимался бы с удержания по мёртвому сокету — и библиотека завершила бы и его.
+  bool get transportUp => _started && _transportUp && _helper.connected;
   bool _transportUp = false;
 
   /// Повтор регистрации после сбоя: sip_ua сама её не повторяет, пока соединение с сервером цело.
@@ -163,7 +166,9 @@ class SipConnection {
     // библиотеку целиком, а это обрывает идущие звонки.
     if (push != null) {
       // Режим «будить по звонку»: сообщаем АТС, куда слать push (RFC 8599). Параметры попадают в адрес
-      // Contact регистрации; при снятии регистрации АТС их забывает.
+      // Contact регистрации. Сервер Sado хранит адрес бессрочно, снятие регистрации его не стирает: забывает,
+      // только если приложение зарегистрируется без pn-prid (PushRegistration.forget при выходе) или Google
+      // ответит «адрес недействителен» (server/internal/pbx/push.go, rememberPush и Wake).
       settings.registerParams.extraContactUriParams = <String, dynamic>{
         'pn-provider': push.provider,
         'pn-param': push.project,

@@ -327,9 +327,10 @@ exchange, not the audio and not the Android code.
 
 GitHub Actions (`.github/workflows/ci.yml`) checks every push and pull request: the analyzer with strict rules
 (`analysis_options.yaml`: no implicit `dynamic`, no `Future` that nobody waits for), code formatting (`dart format`
-over all of `lib` and `test`), the tests, debug APK builds of both `foss` and `gms`, the Kotlin unit tests (`android/app/src/test/`) and the web build. In CI the
-`gms` build uses a placeholder `google-services.json` written by the workflow: it proves the push code compiles;
-push does not work in that APK.
+over all of `lib` and `test`), the tests, debug APK builds of both `foss` and `gms`, a `foss` release build (only it
+runs R8 code shrinking, so only it catches a rule that strips a class the app needs), the Kotlin unit tests
+(`android/app/src/test/`) and the web build. In CI the `gms` build uses a placeholder `google-services.json` written
+by the workflow: it proves the push code compiles; push does not work in that APK.
 
 Code comments and commit messages are in Russian; issues and pull requests are welcome in English or Russian.
 

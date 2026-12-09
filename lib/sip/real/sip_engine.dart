@@ -323,6 +323,7 @@ class SipEngine extends CallEngine {
       // Ожидавший ответа второй звонок дальше звонит как обычный входящий.
       final route = call.value?.route ?? nextInfo.route;
       _promotedAt = clock.now();
+      _promotedId = nextInfo.id;
       _current = next;
       _other = null;
       callState.value = nextInfo.copyWith(route: route);
@@ -396,9 +397,17 @@ class SipEngine extends CallEngine {
   /// Через эту функцию идут все удержания: «Удержать», ответ на второй звонок, «Поменять», «Сначала поговорить».
   /// Зовём сессию, а не обёртку sip.Call.hold(): та теряет ответ «получилось ли»; событие HOLD приходит прямо во время
   /// вызова. Библиотека отказывает, пока идёт другой обмен с АТС (rtc_session.dart, hold(): _isReadyToReOffer()), —
-  /// тогда через [_retryGap] команда [again] повторяется, если звонки те же; после [_retryTries] отказов — сбой.
+  /// тогда через [_retryGap] команда [again] повторяется, если текущий звонок тот же (а у команд двух звонков,
+  /// [pair], — и второй); после [_retryTries] отказов — сбой. Если повтор отменён из-за второго звонка, зовём
+  /// [dropped] — так «Сначала поговорить» не пропадает молча.
   /// Пока сокет переподключается, библиотеку не зовём вовсе ([_canReoffer]) — ждём связь в тех же повторах.
-  CallInfo? _hold(sip.Call sipCall, int attempt, void Function(int attempt) again) {
+  CallInfo? _hold(
+    sip.Call sipCall,
+    int attempt,
+    void Function(int attempt) again, {
+    bool pair = true,
+    void Function()? dropped,
+  }) {
     _stopHoldRetry();
     if (call.value?.held ?? false) return call.value;
     if (_canReoffer) {
@@ -417,7 +426,13 @@ class SipEngine extends CallEngine {
     final other = _other;
     _holdRetry = Timer(_retryGap, () {
       _holdRetry = null;
-      if (!_disposed && identical(_current, sipCall) && identical(_other, other)) again(attempt + 1);
+      if (_disposed || !identical(_current, sipCall)) return;
+      // Пришёл или ушёл второй звонок: ответ, «Поменять» и консультация больше не к месту, а «Удержать» — по-прежнему.
+      if (pair && !identical(_other, other)) {
+        dropped?.call();
+        return;
+      }
+      again(attempt + 1);
     });
     return null;
   }
@@ -520,18 +535,22 @@ class SipEngine extends CallEngine {
     c.video ? _video.answerWithCamera(current) : _video.answerAudio(current);
   }
 
-  /// Когда на место ушедшего текущего звонка встал второй ([_clearCall]); null — ещё не вставал.
+  /// Когда на место ушедшего текущего звонка встал второй ([_clearCall]) и какой это звонок ([CallInfo.id]);
+  /// null — ещё не вставал.
   DateTime? _promotedAt;
+  int? _promotedId;
 
-  /// Сколько после этого «Завершить» не действует: второе нажатие двойного клика относилось к ушедшему звонку,
-  /// а положило бы удержанный (или отклонило бы ожидающий входящий).
+  /// Сколько после этого «Завершить» не действует на вставший звонок: второе нажатие двойного клика относилось
+  /// к ушедшему, а положило бы удержанный (или отклонило бы ожидающий входящий).
   static const _hangUpPause = Duration(milliseconds: 700);
 
   @override
   void hangUp() {
     if (_disposed) return;
     final promoted = _promotedAt;
-    if (promoted != null && clock.now().difference(promoted) < _hangUpPause) return;
+    // Пауза — только пока на месте тот самый звонок: новый вызов, начатый следом, «Завершить» отменяет сразу.
+    final same = promoted != null && call.value?.id == _promotedId;
+    if (same && clock.now().difference(promoted) < _hangUpPause) return;
     // Посреди перевода человек сам завершает разговор — в комнату не идём, а если звонков не осталось, это не сбой
     // (см. CallEngine.connectCalls и CallEngine.conference).
     _transfer.hungUp();
@@ -599,7 +618,7 @@ class SipEngine extends CallEngine {
     // Человек сам просит удержать — недоделанное снятие с удержания ([_resume]) больше не повторяем.
     _resumeRetry?.cancel();
     _resumeRetry = null;
-    _hold(current, attempt, _holdCurrent);
+    _hold(current, attempt, _holdCurrent, pair: false);
   }
 
   @override
@@ -687,8 +706,14 @@ class SipEngine extends CallEngine {
       return;
     }
     // Сначала удерживаем текущий (как в acceptOther): пока не вышло — не звоним, иначе первый собеседник
-    // слышал бы наш разговор со вторым.
-    final held = _hold(current, attempt, (next) => _consult(number, name, next));
+    // слышал бы наш разговор со вторым. Пока ждали, пришёл второй звонок — звонить уже нельзя (звонков не больше
+    // двух), но человек ждёт вызова: говорим, что не вышло.
+    final held = _hold(
+      current,
+      attempt,
+      (next) => _consult(number, name, next),
+      dropped: () => reportFailure(CallFailure.other),
+    );
     if (held == null) return;
     // Первый звонок становится вторым (удержанным), место текущего свободно до появления нового вызова:
     // тогда он займёт _current (см. _onNewCall), а входящий в это время получит «занято».

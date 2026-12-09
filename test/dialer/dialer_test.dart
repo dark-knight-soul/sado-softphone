@@ -98,6 +98,31 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  testWidgets('озвучка: пока поле пустое и есть последний номер, «Позвонить» подсказывает, что подставит его', (
+    tester,
+  ) async {
+    await pumpApp(tester, saved: realAccount, savedPassword: 'secret');
+    // Описание для озвучки — у нажимаемого места внутри кнопки (у широкой кнопки ключ стоит на её рамке).
+    final button = find.descendant(of: find.byKey(const Key('dialer.call')), matching: find.byType(InkWell));
+    String? hint() => tester.getSemantics(button).hintOverrides?.onTapHint;
+    // Раньше не звонили — нажатие ничего не подставит, подсказки нет.
+    expect(hint(), isNull);
+
+    // Звонок начали не с набора (например, из истории): подсказка появляется и без нажатий на наборе.
+    final calls = containerOf(tester).read(callProvider.notifier);
+    calls.dial('1002');
+    await tester.pump(const Duration(milliseconds: 300));
+    calls.hangUp();
+    await tester.pumpAndSettle();
+    expect(hint(), 'Подставить последний номер');
+
+    // Номер подставлен — дальше «Позвонить» звонит, подсказка не нужна.
+    await tester.tap(find.byKey(const Key('dialer.call')));
+    await tester.pump();
+    expect(tester.widget<Text>(find.byKey(const Key('dialer.number'))).data, '1002');
+    expect(hint(), isNull);
+  });
+
   testWidgets('вышли и вошли другим номером: кнопка вызова не подставляет номер, набранный прежним человеком', (
     tester,
   ) async {

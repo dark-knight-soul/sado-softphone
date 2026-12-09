@@ -28,11 +28,34 @@ abstract class S {
   /// Как назвать собеседника: имя, а если его нет — номер; если скрыт и номер — «Неизвестный номер».
   String caller(String? name, String number) => name ?? (number.isEmpty ? unknownCaller : formatNumber(number));
 
-  /// Название экрана входящего для озвучки: «Входящий звонок: Анна». [who] — уже готовое [caller].
-  String incomingFrom(String who) => '$incomingCall: $who';
+  /// Название экрана входящего для озвучки: «Входящий звонок: Анна», с видео — «Входящий видеозвонок: Анна» (при
+  /// ответе включится своя камера — человек должен знать об этом заранее). [who] — уже готовое [caller].
+  String incomingFrom(String who, {bool video = false}) => '${video ? incomingVideoCall : incomingCall}: $who';
+
+  /// Название экрана идущего видеоразговора для озвучки: «Видеозвонок: Анна». Когда собеседник ответил на
+  /// видеовызов, по этому названию слышно, что разговор начался. С входящим видеозвонком не совпадает
+  /// ([incomingFrom]): иначе их не различить на слух. [who] — уже готовое [caller].
+  String videoCallWith(String who) => '$videoCall: $who';
+
+  /// Название экрана исходящего вызова для озвучки: «Вызов: Анна», с видео — «Видеовызов: Анна». [who] — уже
+  /// готовое [caller].
+  String outgoingTo(String who, {bool video = false}) => '${video ? outgoingVideoCall : outgoingCall}: $who';
 
   /// Название карточки второго звонка для озвучки: «Второй звонок: Анна». [who] — уже готовое [caller].
   String secondCallFrom(String who) => '$secondCall: $who';
+
+  /// Подпись под кнопкой разговора: [label] как есть, а если это длинное слово из [buttonBreaks] — оно же
+  /// с мягким переносом. Только для рисования под кнопкой: в озвучку и в другие окна идёт обычная надпись.
+  String buttonLabel(String label) {
+    for (final word in buttonBreaks) {
+      if (word.replaceAll('\u00AD', '') == label) return word;
+    }
+    return label;
+  }
+
+  /// Подписи кнопок разговора, которые при крупном шрифте не помещаются в строку, — с мягким переносом
+  /// ('\u00AD'): там подпись перенесётся, с дефисом, а не обрежется многоточием. У большинства языков пусто.
+  List<String> get buttonBreaks => const [];
 
   /// Все языки приложения: код → надписи.
   static const _all = <String, S>{
@@ -106,10 +129,10 @@ abstract class S {
   String get filterMissed;
   String get missed;
 
-  /// Что означает значок в строке истории — для озвучки экрана (на глаз это видно по стрелке).
+  /// Что означает значок в строке истории — для озвучки экрана (на глаз это видно по стрелке). У пропущенного
+  /// значок не называется: «пропущен» и так написано в строке.
   String get historyIncoming;
   String get historyOutgoing;
-  String get historyMissed;
   String minutes(int n);
   String get yesterday;
 
@@ -126,12 +149,25 @@ abstract class S {
 
   // Звонок
   String get incomingCall;
+
+  /// Входящий видеозвонок — только для названия экрана в озвучке («Входящий видеозвонок: Анна»). Видимая подпись
+  /// на экране входящего и в уведомлении — короткая, [videoCall].
+  String get incomingVideoCall;
+
+  /// Исходящий вызов, пока не ответили, — для названия экрана в озвучке («Вызов: Анна»), без многоточия.
+  String get outgoingCall;
+
+  /// То же с видео («Видеовызов: Анна»): отличается от входящего видео ([videoCall]).
+  String get outgoingVideoCall;
   String get unknownCaller;
   String get decline;
   String get accept;
   String get answerVerb;
   String get silent;
   String get secureHd;
+
+  /// Подписи кнопок разговора — обычные слова, без мягких переносов: они же идут в озвучку, в окно звука и
+  /// в окно перевода. Где длинную подпись можно перенести под самой кнопкой — см. [buttonLabel].
   String get mic;
   String get keypad;
   String get speaker;
@@ -328,6 +364,17 @@ abstract class S {
 
   /// «Стереть» последнюю цифру набранного номера.
   String get backspace;
+
+  // Подсказки озвучки к нажатию: что сделает нажатие или долгое нажатие, если это не видно из названия.
+
+  /// Долгое нажатие на «Стереть» стирает весь номер.
+  String get eraseAll;
+
+  /// Долгое нажатие на «0» ставит «+».
+  String get typePlus;
+
+  /// Нажатие «Позвонить» при пустом поле подставляет последний набранный номер (звонок — вторым нажатием).
+  String get fillLastNumber;
 
   /// «Глаз» в поле пароля.
   String get showPassword;

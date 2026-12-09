@@ -1,4 +1,5 @@
 // Таймер разговора: отсчёт от начала разговора; если начало ещё не известно — от появления таймера на экране.
+// Строка под именем (CallStatusLine): слово фазы, а в разговоре — тот же таймер.
 // Время в testWidgets ненастоящее: и таймеры, и clock.now() идут только когда тест «проматывает» его через pump.
 import 'package:clock/clock.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -52,5 +53,33 @@ void main() {
     }
     expect(tester.state(find.byType(CallElapsed)), same(state), reason: 'таймер тот же, а не новый');
     expect(find.text('00:01'), findsOneWidget, reason: 'время идёт от появления на экране, а не от перерисовки');
+  });
+
+  testWidgets('строка под именем: слово фазы, в разговоре — время; отсчёт с ответа, а не с начала вызова', (
+    tester,
+  ) async {
+    late StateSetter rebuild;
+    var (word, ticking) = ('Вызов…', false);
+    await pumpWidgetIn(
+      tester,
+      StatefulBuilder(
+        builder: (context, setState) {
+          rebuild = setState;
+          return CallStatusLine(word: word, ticking: ticking, style: _style);
+        },
+      ),
+    );
+    expect(find.text('Вызов…'), findsOneWidget);
+    // Вызов шёл пять секунд; время начала разговора не известно — отсчёт идёт с ответа.
+    await tester.pump(const Duration(seconds: 5));
+    rebuild(() => (word, ticking) = ('Идёт разговор', true));
+    await tester.pump();
+    expect(find.text('00:00'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('00:01'), findsOneWidget);
+    // Удержание: снова слово вместо времени.
+    rebuild(() => (word, ticking) = ('На удержании', false));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('На удержании'), findsOneWidget);
   });
 }

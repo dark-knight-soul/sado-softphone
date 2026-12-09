@@ -106,6 +106,28 @@ void main() {
         expect(rig.call, isNull);
       }, reofferDelay: delay);
 
+      engineTest('удержанный встал на место и тут же закончился, начат новый вызов — «Завершить» отменяет его сразу', (
+        tester,
+        rig,
+      ) async {
+        await rig.online();
+        final legs = await rig.twoCalls(tester);
+        rig.engine.hangUp();
+        await tester.pump();
+        expect(rig.call?.number, '1002');
+        rig.helper.end(legs.held);
+        expect(rig.call, isNull);
+
+        rig.engine.dial('1003');
+        await tester.pump();
+        final next = rig.helper.outgoing();
+        // Пауза двойного клика относится только к вставшему звонку: раньше «Завершить» здесь 0,7 с молчало.
+        rig.engine.hangUp();
+        expect(next.log, ['terminate']);
+        expect(rig.call, isNull);
+        expect(rig.failures, isEmpty);
+      }, reofferDelay: delay);
+
       engineTest('двойное «Завершить», а второй ещё звонит — его не отклоняем', (tester, rig) async {
         await rig.online();
         await rig.talkOut(tester);
@@ -150,6 +172,24 @@ void main() {
 
       // Сама библиотека соглашается (re-INVITE ещё только готовится), а потом не может его отправить.
       expect(call.session.hold(), isTrue);
+      await tester.pump();
+      expect(call.session.ended, isTrue);
+      expect(rig.call, isNull);
+      expect(rig.failures, [CallFailure.offline]);
+    });
+
+    engineTest('подделка, как sip_ua: обрыв сокета, пока АТС не ответила на удержание, завершает разговор', (
+      tester,
+      rig,
+    ) async {
+      await rig.online();
+      rig.helper.pbxAnswersReoffers = false;
+      final call = await rig.talkOut(tester);
+      rig.engine.setHeld(true);
+      expect(call.log, ['hold']);
+
+      // re-INVITE ждал ответа — обрыв сокета даёт ему ошибку связи, и библиотека завершает разговор.
+      rig.helper.transport(sip.TransportStateEnum.DISCONNECTED);
       await tester.pump();
       expect(call.session.ended, isTrue);
       expect(rig.call, isNull);
@@ -241,6 +281,36 @@ void main() {
       expect(rig.call?.held, isFalse);
       expect(legs.held.session.ended, isFalse);
       expect(rig.failures, isEmpty);
+    });
+
+    engineTest('сокет оборвался, пока шёл вызов «Сначала поговорить», — «нет связи», удержанный встаёт на место '
+        'и снимается с удержания, когда связь вернулась', (tester, rig) async {
+      await rig.online();
+      final first = await rig.talkOut(tester);
+      rig.engine.consult('1003');
+      await tester.pump();
+      final consult = rig.helper.outgoing();
+      first.log.clear();
+
+      // Как в sip_ua: обрыв сначала срывает вызов («Canceled», 500), и только потом приходит DISCONNECTED.
+      rig.helper.transport(sip.TransportStateEnum.DISCONNECTED);
+      await tester.pump();
+      expect(consult.session.ended, isTrue);
+      expect(rig.failures, [CallFailure.offline]);
+      expect(rig.call?.number, '1002');
+      expect(rig.other, isNull);
+      // Снять с удержания по мёртвому сокету — библиотека завершила бы и этот разговор («Connection Error»).
+      expect(rig.call?.held, isTrue);
+      expect(first.log, isEmpty);
+
+      await tester.pump(FakeHelper.reconnectGap);
+      expect(first.log, isEmpty, reason: 'сокет ещё соединяется');
+      rig.helper.transport(sip.TransportStateEnum.CONNECTED);
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(first.log, ['unhold']);
+      expect(rig.call?.held, isFalse);
+      expect(first.session.ended, isFalse);
+      expect(rig.failures, [CallFailure.offline]);
     });
 
     engineTest('«Поменять» и ответ на второй ждут связь, а не рвут разговор', (tester, rig) async {
