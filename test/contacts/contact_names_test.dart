@@ -13,7 +13,7 @@ void main() {
       phone: const [],
     );
     expect(names.nameOf('+998901234567'), 'Зафар');
-    expect(names.nameOf('+998 (90) 123 45 67'), 'Зафар');
+    expect(names.nameOf('+998 (90) 123 45 67', dialed: true), 'Зафар');
     // Плюс в начале значим — так же, как у контактов телефона (см. phone_contacts_test.dart).
     expect(names.nameOf('998901234567'), isNull);
   });
@@ -24,7 +24,7 @@ void main() {
       colleagues: const [],
       phone: const [],
     );
-    expect(names.nameOf('10 10'), 'Склад');
+    expect(names.nameOf('10 10', dialed: true), 'Склад');
     expect(names.nameOf('1010'), 'Склад');
   });
 
@@ -55,8 +55,35 @@ void main() {
     );
     expect(names.nameOf('55'), 'Охрана');
     expect(names.nameOf('*55'), 'Код записи');
-    expect(names.nameOf('* 55'), 'Код записи');
+    expect(names.nameOf('* 55', dialed: true), 'Код записи');
     expect(names.nameOf('55#'), 'Решётка');
+  });
+
+  test('звонящий с лишними знаками в номере не получает имя сотрудника с похожими цифрами', () {
+    const copied = '\u202A71\u2011200/3040\u202C';
+    final names = ContactNames(
+      own: const [
+        Contact(name: 'Директор', number: '1003'),
+        Contact(name: 'Продажи', number: 'sales-2'),
+      ],
+      colleagues: const [],
+      phone: const [
+        Contact(name: 'Мама', number: '+998 90 123-45-67'),
+        Contact(name: 'Из письма', number: copied),
+      ],
+    );
+    for (final fake in [
+      ...['x1003', '1003x', '1_003', '1003@evil', 'Директор 1003', '+998901234567a'],
+      ...['1-003', '1.003', '(1003)', '1003-', '10+03', '1 003', '+99890-1234567'],
+    ]) {
+      expect(names.nameOf(fake), isNull, reason: fake);
+    }
+    expect(names.nameOf('2'), isNull, reason: '«sales-2» — это не номер 2');
+    expect(names.nameOf('sales-2'), 'Продажи');
+    // Сами звоним контакту, чей номер скопирован со скрытыми знаками: номер тот же — имя то же.
+    expect(names.nameOf(copied, dialed: true), 'Из письма');
+    expect(names.nameOf('1003'), 'Директор');
+    expect(names.nameOf('+998901234567'), 'Мама');
   });
 
   test('номер записан дважды — берётся первое имя', () {

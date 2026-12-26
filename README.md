@@ -108,6 +108,13 @@ For reliable incoming calls allow the app to run in the background: **More → B
 has shortcuts to the right system screens (battery restriction; “autostart” on Xiaomi, Samsung, Huawei,
 Oppo, Vivo and others).
 
+Every release is signed with the same key. To check a file you got elsewhere, run
+`apksigner verify --print-certs <file>.apk` — the SHA-256 of the certificate must be:
+
+```
+46:0F:BE:49:AC:90:37:26:61:9B:5F:E0:29:E0:A2:7E:88:96:AE:F9:00:01:94:08:26:9B:61:1C:FA:71:E9:B6
+```
+
 ## Setup link for administrators
 
 Typing a server address and a password on a phone is the hardest part of setup. Give users a link instead —
@@ -234,7 +241,7 @@ port is 443.
 - `features.video` — the video codec the PBX relays for this extension (for example `"vp8"`; `null` when video is
   not allowed), and `entries[].video` — whether that colleague may use video. A **video call** button appears on
   the dial pad only when both are set for the dialled number. If the other side declines video, the call simply
-  continues as an audio call. *Not released yet: the video screen has not been tried on a phone.*
+  continues as an audio call. *Experimental: the video screen has not been tried on a phone yet.*
 - On `401` with credentials the app stops asking until the next sign-in; on `429` it waits 15 minutes.
 
 ## Privacy and security
@@ -252,9 +259,16 @@ port is 443.
 - The company directory is requested from the PBX host over HTTPS. The extension password is sent there only
   after the server has identified itself as a SADO directory without credentials, and never over plain HTTP
   or after a redirect. The list is kept on the phone and erased when you sign out.
+- Your own contacts stay on the phone after you sign out unless you choose to delete them — SADO asks. Turning a call
+  over to someone else (transfer, consultation, joining two calls) from the lock screen requires unlocking the phone
+  first. If your PBX accepts transfer codes dialled during a call (such as `##` or `*2`), they still work there.
 - The phone's address book is read only if you turn that on, stays in memory and is never stored or sent anywhere.
-- The camera is used only by the QR scanner on the sign-in screen, while that screen is open. Frames are
-  decoded on the phone and are never saved or sent anywhere; without the permission everything else still works.
+- The camera is used in two cases. The QR scanner on the sign-in screen uses it while that screen is open; its
+  frames are decoded on the phone and are never saved or sent anywhere. In a video call the picture goes to the
+  other side through your PBX, only during that call, and is not saved on the phone. If the PBX offers
+  video in the middle of an audio call, the camera stays off. Without the permission a video call starts with
+  sound only, and instead of scanning you can paste the setup link with a button on the sign-in screen. Everything
+  else works as usual.
 - A `ws://` address is not encrypted — the sign-in screen warns about it. Use `wss://` whenever you can.
 - The web build exists for previewing the interface; a browser cannot protect a saved password the way
   Android does, so do not use it with real accounts.
@@ -268,19 +282,20 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md).
   instead, so it needs permission to run in the background. Push exists only in the `gms` build, as an
   experimental mode (see [Build from source](#build-from-source)).
 - Two calls at most: a third incoming call gets “busy”.
-- Video calls are not released: the video call button appears only when the PBX allows video (see
+- Video calls are experimental: the video call button appears only when the PBX allows video (see
   [Directory and PBX features](#directory-and-pbx-features)), and the video screen has not been tried on a phone.
 - Calls are never recorded on the phone; the Record button only asks the PBX to record.
-- Call waiting and transfers are checked against Asterisk behind Kamailio before each release (see
-  `tool/stand_check`); other PBXes may behave differently — please report.
+- Call waiting and transfers are checked against Asterisk behind Kamailio (see `tool/stand_check`). This was not repeated
+  for 1.8.0, which was only checked against a stub PBX; other PBXes may behave differently — please report.
 - Your own contacts are local. The company directory and the Merge and Record buttons need the optional endpoint described
   under [Directory and PBX features](#directory-and-pbx-features).
 - **System calls** (Settings, experimental, off by default) tells Android's own call system about SADO calls, so
   that headset buttons, cars and watches can answer and hang up, a mobile call puts the SADO call on hold, and
   the audio device is chosen through the system. It is covered by tests of the message order only and has not
   been tried on a phone yet — if the sound misbehaves, switch it off.
-- Tested on a Xiaomi phone (HyperOS, Android 17). The background-permission shortcuts for other brands
-  are implemented but have not been verified on real devices.
+- Version 1.8.0 was checked in emulators only (Android 7–17), not on a physical phone. An earlier version was tried on a
+  Xiaomi phone (HyperOS, Android 17). The background-permission shortcuts for other brands are implemented but have not
+  been verified on real devices.
 
 ## Build from source
 
@@ -353,7 +368,7 @@ checks — is described in [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (in Russ
 ## Tech stack
 
 Flutter · [`sip_ua`](https://pub.dev/packages/sip_ua) (SIP over WebSocket) ·
-[`flutter_webrtc`](https://pub.dev/packages/flutter_webrtc) (audio) ·
+[`flutter_webrtc`](https://pub.dev/packages/flutter_webrtc) (audio and video) ·
 [`flutter_riverpod`](https://pub.dev/packages/flutter_riverpod) (state) ·
 [`flutter_secure_storage`](https://pub.dev/packages/flutter_secure_storage) ·
 Kotlin foreground service for background calls and notifications ·

@@ -47,6 +47,16 @@ class RecordingKeeper extends NoopCallKeeper {
     return number;
   }
 
+  /// Нажато ли на уведомление о пропущенном до запуска приложения.
+  bool pendingHistory = false;
+
+  @override
+  Future<bool> takePendingHistory() async {
+    final asked = pendingHistory;
+    pendingHistory = false;
+    return asked;
+  }
+
   /// Система звонков «телефона»: умеет ли он её и что ей сообщили.
   bool systemCalls = false;
   final system = <String>[];
@@ -72,8 +82,21 @@ class RecordingKeeper extends NoopCallKeeper {
   PushInfo? push;
   bool wokenByPush = false;
 
+  /// Сколько раз спрашивали адрес для push (телефон при этом регистрируется у Google) и сколько раз его отзывали.
+  int pushQuestions = 0;
+  int pushStops = 0;
+
   @override
-  Future<PushInfo?> pushInfo() async => push;
+  Future<bool> pushAvailable() async => push != null;
+
+  @override
+  Future<void> pushStop() async => pushStops++;
+
+  @override
+  Future<PushInfo?> pushInfo() async {
+    pushQuestions++;
+    return push;
+  }
 
   @override
   Future<bool> takePushWake() async {
@@ -90,6 +113,24 @@ class RecordingKeeper extends NoopCallKeeper {
     log.add('scan: $hint | $close');
     return scanAnswer;
   }
+
+  /// Согласится ли человек разблокировать «телефон».
+  bool unlocks = true;
+
+  @override
+  Future<bool> unlock() async {
+    log.add('unlock');
+    return unlocks;
+  }
+
+  @override
+  Future<void> hideFromCapture(bool on) async => log.add('capture hidden: $on');
+
+  /// Просило ли приложение не принимать касания сквозь чужое окно.
+  bool guarded = false;
+
+  @override
+  Future<void> guardTouches(bool on) async => guarded = on;
 
   /// Ссылка настройки, «пришедшая» до запуска приложения.
   String? pendingSetup;
@@ -152,6 +193,9 @@ class RecordingKeeper extends NoopCallKeeper {
 
   @override
   Future<void> askBatteryExemption() async => log.add('askBattery');
+
+  @override
+  bool get tellsMissed => true;
 
   @override
   Future<void> missed({required String title, required String text}) async => log.add('missed: $title | $text');

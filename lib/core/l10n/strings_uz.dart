@@ -400,6 +400,21 @@ class _Uz extends S {
   @override
   String get micMuted => "Mikrofon oʻchirilgan";
   @override
+  String get badServer => 'Server manzili notoʻgʻri';
+  @override
+  String get unlockFirst => 'Avval telefon qulfini oching';
+  @override
+  String get coveredByOtherApp => 'SADO ustida boshqa ilova ochiq. Uni yopib, qayta bosing';
+  @override
+  String get signOutContacts => 'Kontaktlar oʻchirilsinmi?';
+  @override
+  String get signOutContactsNote =>
+      'SADO’da saqlagan kontaktlaringiz shu telefonda qoladi. Keyin kirgan odam ularni koʻradi.';
+  @override
+  String get signOutErase => 'Oʻchirib chiqish';
+  @override
+  String get signOutKeep => 'Saqlab chiqish';
+  @override
   String get signOutFailed => "Chiqib boʻlmadi. Qayta urinib koʻring";
 
   @override

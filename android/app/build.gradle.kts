@@ -101,6 +101,11 @@ android {
     buildTypes {
         release {
             signingConfig = signingConfigs.getByName(if (useReleaseKey) "release" else "debug")
+            // Отладочный ключ у всех одинаков по устройству и ничего не доказывает: такую сборку людям не раздают.
+            if (!useReleaseKey) {
+                // Уровень «ошибка»: «flutter build» запускает Gradle в тихом режиме, предупреждений в нём не видно.
+                logger.error("ВНИМАНИЕ: ключа выпуска нет, сборка release подписывается отладочным ключом. Раздавать её нельзя.")
+            }
         }
     }
 }

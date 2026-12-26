@@ -11,16 +11,22 @@ import '../../../../core/widgets/labels_or_icons_row.dart';
 import '../../../../core/widgets/min_tap_target.dart';
 import '../../../../core/widgets/round_icon_button.dart';
 import '../../../../sip/models/call_info.dart';
+import '../../../contacts/state/contact_names.dart';
 import '../../state/call_controller.dart';
+import '../../state/caller_title.dart';
 import '../../state/other_call_controller.dart';
 import '../../state/pbx_features_controller.dart';
 
 /// Второй звонок под шапкой разговора: карточка «Второй звонок» с «Ответить» и «Отклонить»,
 /// пока он звонит, или строка «На удержании: …» с «Переключить», когда звонков два. Нет второго — пусто.
 class SecondCallBar extends ConsumerWidget {
-  const SecondCallBar({super.key, required this.palette, this.roomy = true, this.gap = 10});
+  const SecondCallBar({super.key, required this.palette, required this.unlocked, this.roomy = true, this.gap = 10});
 
   final CallPalette palette;
+
+  /// Разблокирован ли телефон (просит разблокировать, если нет). «Соединить» и «Объединить» отдают разговор
+  /// другим людям — это вправе делать только хозяин телефона, как и «Перевести».
+  final Future<bool> Function() unlocked;
 
   /// Экран высокий: если кнопкам строки удержания с подписями не хватает ширины, они встают в два ряда.
   /// На невысоком экране второй ряд отнял бы место у кнопок разговора — там остаются одни значки.
@@ -38,13 +44,18 @@ class SecondCallBar extends ConsumerWidget {
     final connected = ref.watch(callProvider.select((c) => c?.phase == CallPhase.active && c?.since != null));
     // «Объединить» показываем, только если АТС сообщила, что умеет конференции.
     final canMerge = ref.watch(pbxFeaturesProvider.select((f) => f.canConference));
+    // Пока телефон разблокировали, второй звонок мог смениться — тогда соединять уже не то, что выбирали.
+    Future<void> owned(VoidCallback act) async {
+      if (await unlocked() && context.mounted && ref.read(otherCallProvider)?.id == other.id) act();
+    }
+
     // Ключ — номер звонка: новый второй звонок — новая карточка (и новый короткий отклик вибрацией).
     return Padding(
       padding: EdgeInsets.fromLTRB(16, gap, 16, 0),
       child: other.phase == CallPhase.incoming
           ? _WaitingCard(
               key: ValueKey(other.id),
-              call: other,
+              who: callerTitle(ref.watch(contactNamesProvider), S.of(context), other),
               palette: palette,
               onAccept: controller.acceptOther,
               onDecline: controller.rejectOther,
@@ -55,9 +66,9 @@ class SecondCallBar extends ConsumerWidget {
               // «Переключить» и «Соединить» — только когда текущий разговор соединён: пока вызов «Сначала поговорить» ещё
               // звонит, соединять некого.
               onSwap: connected ? controller.swap : null,
-              onConnect: connected ? controller.connectCalls : null,
+              onConnect: connected ? () => unawaited(owned(controller.connectCalls)) : null,
               canMerge: canMerge,
-              onMerge: connected ? controller.conference : null,
+              onMerge: connected ? () => unawaited(owned(controller.conference)) : null,
               wrap: roomy,
             ),
     );
@@ -69,13 +80,14 @@ class SecondCallBar extends ConsumerWidget {
 class _WaitingCard extends StatefulWidget {
   const _WaitingCard({
     super.key,
-    required this.call,
+    required this.who,
     required this.palette,
     required this.onAccept,
     required this.onDecline,
   });
 
-  final CallInfo call;
+  /// Кто звонит (см. [callerTitle]).
+  final String who;
   final CallPalette palette;
   final VoidCallback onAccept;
   final VoidCallback onDecline;
@@ -96,7 +108,7 @@ class _WaitingCardState extends State<_WaitingCard> {
     final s = S.of(context);
     final ic = SadoIcons.of(context);
     final palette = widget.palette;
-    final who = s.caller(widget.call.name, widget.call.number);
+    final who = widget.who;
     // Кнопки «Отклонить» и «Ответить» — круги 44 точки, а нажимаются с полями до 48 ([MinTapTarget]). Поля
     // взяты из прежних просветов (вокруг кнопок отступы на 2 точки меньше), поэтому круги стоят там же,
     // где стояли, и карточка не стала выше.

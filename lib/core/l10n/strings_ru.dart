@@ -399,6 +399,21 @@ class _Ru extends S {
   @override
   String get micMuted => "Микрофон выключен";
   @override
+  String get badServer => 'Неверный адрес сервера';
+  @override
+  String get unlockFirst => 'Сначала разблокируйте телефон';
+  @override
+  String get coveredByOtherApp => 'Поверх SADO открыто другое приложение. Закройте его и нажмите ещё раз';
+  @override
+  String get signOutContacts => 'Удалить контакты?';
+  @override
+  String get signOutContactsNote =>
+      'Контакты, которые вы сохранили в SADO, останутся на этом телефоне. Их увидит тот, кто войдёт следующим.';
+  @override
+  String get signOutErase => 'Удалить и выйти';
+  @override
+  String get signOutKeep => 'Оставить и выйти';
+  @override
   String get signOutFailed => "Не удалось выйти. Попробуйте ещё раз";
 
   @override

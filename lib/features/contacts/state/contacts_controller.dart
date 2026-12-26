@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/demo/demo_data.dart';
 import '../../../core/diagnostics/diagnostics_log.dart';
@@ -72,15 +73,24 @@ class ContactsController extends Notifier<List<Contact>> {
     if (state.any((c) => identical(c, contact))) return;
     _set([...state]..insert(index.clamp(0, state.length), contact));
   }
+
+  /// Есть ли контакты, которые человек завёл сам (образец демонстрации — не в счёт).
+  bool get hasOwn => !_demo && state.isNotEmpty;
+
+  /// Стирает контакты с телефона. Сам выход из учётной записи их не трогает (человек мог сменить АТС): об этом
+  /// его спрашивают при выходе (settings/ui/widgets/account_section.dart).
+  static Future<void> eraseStored(SharedPreferences prefs) async {
+    await prefs.remove(_key);
+  }
 }
 
 final contactsProvider = NotifierProvider<ContactsController, List<Contact>>(ContactsController.new);
 
 /// Контакты телефона для показа: без тех, чей номер уже есть среди своих контактов.
 final visiblePhoneContactsProvider = Provider<List<Contact>>((ref) {
-  final own = {for (final c in ref.watch(contactsProvider)) normalizeNumber(c.number)};
+  final own = {for (final c in ref.watch(contactsProvider)) contactKey(c.number)};
   return [
     for (final c in ref.watch(phoneContactListProvider))
-      if (!own.contains(normalizeNumber(c.number))) c,
+      if (!own.contains(contactKey(c.number))) c,
   ];
 });

@@ -403,6 +403,21 @@ class _It extends S {
   @override
   String get micMuted => "Microfono disattivato";
   @override
+  String get badServer => 'Indirizzo del server non valido';
+  @override
+  String get unlockFirst => 'Prima sblocca il telefono';
+  @override
+  String get coveredByOtherApp => 'Un’altra app copre SADO. Chiudila e tocca di nuovo';
+  @override
+  String get signOutContacts => 'Eliminare i contatti?';
+  @override
+  String get signOutContactsNote =>
+      'I contatti salvati in SADO resteranno su questo telefono. Li vedrà chi accederà dopo di te.';
+  @override
+  String get signOutErase => 'Elimina ed esci';
+  @override
+  String get signOutKeep => 'Conserva ed esci';
+  @override
   String get signOutFailed => "Impossibile uscire. Riprova";
 
   @override

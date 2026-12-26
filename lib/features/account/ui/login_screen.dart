@@ -8,8 +8,10 @@ import '../../../core/diagnostics/diagnostics_log_provider.dart';
 import '../../../core/l10n/strings.dart';
 import '../../../core/models/account.dart';
 import '../../../core/theme/sado_style.dart';
+import '../../../core/utils/server_address.dart';
 import '../../../platform/phone_links.dart';
 import '../../../platform/phone_links_provider.dart';
+import '../../../platform/phone_window_provider.dart';
 import '../../../session/session_controller.dart';
 import '../../../sip/models/link_status.dart';
 import '../state/setup_link.dart';
@@ -35,8 +37,23 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   bool _busy = false;
   LinkError? _error;
 
-  /// Поля заполнены ссылкой настройки — над кнопкой просим проверить адрес сервера.
-  bool _fromLink = false;
+  /// Окно телефона: пока пароль показан, прячем его от снимков экрана.
+  late final _window = ref.read(phoneWindowProvider);
+  bool _passwordShown = false;
+
+  void _onPasswordShown(bool shown) {
+    _passwordShown = shown;
+    unawaited(_window.hideFromCapture(shown));
+  }
+
+  /// Адрес сервера из ссылки настройки, которой заполнены поля, — над кнопкой просим его проверить.
+  String? _fromLink;
+
+  /// «Сервер: pbx.example.com» — куда приложение подключится на самом деле; null — это не адрес.
+  static String? _hostLine(S s, String address) {
+    final clean = cleanServerAddress(address);
+    return clean == null ? null : '${s.server}: ${serverHost(clean)}';
+  }
 
   @override
   void initState() {
@@ -65,7 +82,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     _number.text = link.number;
     _password.text = link.password ?? '';
     setState(() {
-      _fromLink = true;
+      _fromLink = link.server;
       _error = null;
     });
   }
@@ -119,10 +136,19 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
       return;
     }
     _applyLink(link);
+    // Пароль из ссылки уже в поле. В буфере обмена его могли бы прочитать другие приложения — стираем.
+    if (link.password == null) return;
+    try {
+      await Clipboard.setData(const ClipboardData(text: ''));
+    } catch (e, stack) {
+      log.error('LoginScreen.paste', e, stack: stack, text: 'буфер обмена не очистился');
+    }
   }
 
   @override
   void dispose() {
+    // Экран ушёл с открытым паролем (вошли) — окно снова обычное.
+    if (_passwordShown) unawaited(_window.hideFromCapture(false));
     _server.dispose();
     _number.dispose();
     _password.dispose();
@@ -131,7 +157,10 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
 
   Future<void> _submit() async {
     if (_busy || !_form.currentState!.validate()) return;
-    await _signIn(server: _server.text.trim(), number: _number.text.trim(), password: _password.text);
+    // Адрес уже проверен полем (LoginFields); здесь он приводится к виду, в котором идёт дальше.
+    final server = cleanServerAddress(_server.text);
+    if (server == null) return;
+    await _signIn(server: server, number: _number.text.trim(), password: _password.text);
   }
 
   /// Вход проверяет номер и пароль на АТС; при отказе показываем причину прямо под полями.
@@ -195,6 +224,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                       password: _password,
                       enabled: !_busy,
                       onSubmit: _submit,
+                      onPasswordShown: _onPasswordShown,
                     ),
                     if (errorText != null) ...[
                       const SizedBox(height: 14),
@@ -215,20 +245,47 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
                         ),
                       ),
                     ],
-                    if (_fromLink) ...[
+                    if (_fromLink != null) ...[
                       const SizedBox(height: 14),
                       // Тоже «живая область», как ошибка выше: поля заполнились сами (QR-код, ссылка) — озвучка
                       // скажет об этом и попросит проверить адрес сервера. Ключ — по той же причине, что у ошибки.
-                      Semantics(
-                        key: const ValueKey('login.fromLink.live'),
-                        container: true,
-                        liveRegion: true,
+                      // Имя сервера — только пока адрес прежний, из ссылки: иначе вся фраза звучала бы заново на каждую
+                      // букву правки (новое имя читает строка ниже).
+                      ValueListenableBuilder(
+                        valueListenable: _server,
+                        builder: (context, value, child) => Semantics(
+                          key: const ValueKey('login.fromLink.live'),
+                          container: true,
+                          liveRegion: true,
+                          label: value.text == _fromLink ? _hostLine(s, value.text) : null,
+                          child: child,
+                        ),
                         child: Text(
                           s.setupFilled,
                           key: const Key('login.fromLink'),
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 13, height: 1.35, color: p.muted),
                         ),
+                      ),
+                      // Имя сервера — отдельно и крупнее: в длинном адресе из чужой ссылки его не разглядеть.
+                      ValueListenableBuilder(
+                        valueListenable: _server,
+                        builder: (context, value, _) {
+                          final line = _hostLine(s, value.text);
+                          if (line == null) return const SizedBox.shrink();
+                          return Padding(
+                            padding: const EdgeInsets.only(top: 6),
+                            child: Semantics(
+                              container: true,
+                              child: Text(
+                                line,
+                                key: const Key('login.fromLink.host'),
+                                textAlign: TextAlign.center,
+                                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600, color: p.text),
+                              ),
+                            ),
+                          );
+                        },
                       ),
                     ],
                     const SizedBox(height: 20),

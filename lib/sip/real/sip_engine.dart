@@ -19,6 +19,8 @@ import 'sip_call_ops.dart';
 import 'sip_connection.dart';
 import 'sip_dialer.dart';
 import 'sip_failures.dart';
+import 'sip_guard.dart';
+import 'sip_media.dart';
 import 'sip_presence.dart';
 import 'sip_transfer.dart';
 import 'sip_video.dart';
@@ -51,9 +53,8 @@ import 'sip_video.dart';
 ///    удержания WebRTC может отклонить (библиотека ответит 488), а собеседник нас не слышит лишь потому, что
 ///    библиотека выключает наши дорожки;
 ///  - вызов, снятый в момент CALL_INITIATION (отмена до создания или чужой REFER, см. [_onNewCall]), даёт в журнале
-///    InvalidStateError('terminated') из библиотеки и, возможно, неотпущенный микрофон;
-///  - «Завершить» или отмена звонящим в окне ответа: answer() уже открыл микрофон (rtc_session.dart:606), затем бросает
-///    InvalidStateError('terminated') (:629) раньше, чем запомнит поток (:633), — микрофон может не отпуститься;
+///    InvalidStateError('terminated') из библиотеки; открытый для него микрофон закрываем сами ([SipMedia]) —
+///    так же, как после «Завершить» или отмены звонящим в окне ответа;
 ///  - на 491 в ответ на наше удержание повтора нет (`late bool _reattempt` в dialog/request_sender.dart:23,29,84
 ///    всегда не null) — сразу «Hold Failed», и библиотека завершает разговор.
 class SipEngine extends CallEngine {
@@ -67,6 +68,7 @@ class SipEngine extends CallEngine {
       newHelper: newHelper,
       status: linkState,
       onCallState: _onCallState,
+      onLateCall: _dismiss,
       onNotify: (ntf) {
         if (!_disposed) _presence.onNotify(ntf);
       },
@@ -122,6 +124,9 @@ class SipEngine extends CallEngine {
   late final SipDialer _dialer;
   late final SipTransfer _transfer;
 
+  /// Микрофон и соединение каждого звонка — чтобы с его концом они закрылись наверняка.
+  final _media = SipMedia();
+
   /// Текущий звонок (его показывает [call]).
   sip.Call? _current;
 
@@ -158,6 +163,8 @@ class SipEngine extends CallEngine {
     _dialer.cancel();
     if (other.value != null) _clearOther();
     if (call.value != null) _clearCall();
+    // «Конец связи» библиотека уже отправила, а событие о конце до нас не дойдёт.
+    _media.releaseAll();
     _releaseKeptAudio();
   }
 
@@ -214,16 +221,21 @@ class SipEngine extends CallEngine {
         _showMuted(sipCall);
       case sip.CallStateEnum.FAILED:
         if (_isOther(sipCall)) {
+          final gone = _other;
           _clearOther();
+          _endLeft(gone);
           return;
         }
         if (!_isCurrent(sipCall)) return;
         final failure = callFailureOf(state, wasIncoming: call.value?.incoming ?? false);
+        final gone = _current;
         _clearCall();
+        _endLeft(gone);
         if (failure != null) reportFailure(failure);
       case sip.CallStateEnum.ENDED:
         // Разговор мог оборваться и по сбою (пропал звук, не ответила АТС) — тогда говорим человеку почему.
         final failure = callEndFailureOf(state);
+        final gone = _isOther(sipCall) ? _other : _current;
         if (_isOther(sipCall)) {
           _clearOther();
         } else if (_isCurrent(sipCall)) {
@@ -231,6 +243,7 @@ class SipEngine extends CallEngine {
         } else {
           return;
         }
+        _endLeft(gone);
         if (failure != null) reportFailure(failure);
       case sip.CallStateEnum.NONE:
       case sip.CallStateEnum.CONNECTING:
@@ -242,7 +255,13 @@ class SipEngine extends CallEngine {
 
   /// Библиотека создала звонок: входящий или исходящий.
   void _onNewCall(sip.Call sipCall) {
-    if (_isCurrent(sipCall) || _isOther(sipCall)) return;
+    if (identical(sipCall, _current) || identical(sipCall, _other)) return;
+    // Номер тот же, а звонок другой: библиотека уже записала его поверх идущего. Сюда такое дойти не должно
+    // (saferSipText), но если дошло — на экран не пускаем.
+    if (_isCurrent(sipCall) || _isOther(sipCall)) return _dismiss(sipCall);
+    _media.watch(sipCall);
+    guardIncoming(sipCall, isLive: _media.holds);
+    keepCameraOurs(sipCall, isVideo: () => _slotOf(sipCall)?.value?.video ?? false);
     if (sipCall.direction != sip.Direction.incoming) {
       // Из исходящих оставляем только свой вызов, которого ещё ждём. Проверка стоит первой: лишний вызов нужно
       // снять, даже если за это время пришёл другой звонок или человек уже набирает следующий номер.
@@ -260,13 +279,13 @@ class SipEngine extends CallEngine {
         case DialClaim.cancelled:
           // Человек отменил вызов раньше, чем библиотека его создала: иначе у собеседника зазвонил бы телефон,
           // а у нас не было бы ни экрана, ни уведомления. Снимаем как обычную отмену, без кода.
-          endCall(sipCall);
+          _end(sipCall);
         case DialClaim.foreign:
           // Вызов начала сама библиотека по REFER от АТС (sip_ua_helper.dart, обработчик EventCallRefer): человек
           // о нём не знает, а собеседник слышал бы наш микрофон — снимаем, прежний разговор остаётся. Код 487
           // «запрос отменён» — чтобы АТС получила в NOTIFY окончательный итог: без кода terminate() сообщила бы 100
           // «ещё идёт» (rtc_session.dart, terminate(); refer_notifier.dart, notify()). INVITE ещё не ушёл.
-          endCall(sipCall, <String, dynamic>{'status_code': 487});
+          _end(sipCall, <String, dynamic>{'status_code': 487});
       }
       return;
     }
@@ -283,8 +302,38 @@ class SipEngine extends CallEngine {
     } else {
       // Третий звонок, второй во время вызова или звонка, на который ещё не ответили, любой во время
       // объединения в конференцию — «занято». На экране такой звонок не появляется.
-      endCall(sipCall, <String, dynamic>{'status_code': 486});
+      _end(sipCall, <String, dynamic>{'status_code': 486});
     }
+  }
+
+  /// Снимает звонок, которого человек не увидит. Код 487 «запрос отменён» — INVITE мог ещё не уйти.
+  void _dismiss(sip.Call sipCall) {
+    _media.watch(sipCall);
+    _media.end(sipCall, options: <String, dynamic>{'status_code': 487}, stuck: () {});
+  }
+
+  /// Звонок [gone] ушёл с экрана — значит, и у библиотеки его быть не должно. Обычно она его уже закончила; но событие
+  /// о конце узнаёт звонок по номеру, и если номер совпал с чужим, прежний разговор шёл бы дальше с нашим микрофоном.
+  void _endLeft(sip.Call? gone) {
+    if (gone != null && !gone.session.isEnded()) _end(gone);
+  }
+
+  /// Завершает звонок. «Завершить» должно убирать звонок всегда: если библиотека его не завершила (она может сорваться,
+  /// так и не сообщив о конце), убираем сами.
+  void _end(sip.Call? sipCall, [Map<String, dynamic>? options]) {
+    if (sipCall == null) return;
+    _media.end(
+      sipCall,
+      options: options,
+      stuck: () {
+        if (_disposed) return;
+        if (_isOther(sipCall)) {
+          _clearOther();
+        } else if (_isCurrent(sipCall)) {
+          _clearCall();
+        }
+      },
+    );
   }
 
   /// Подключение к АТС зашифровано — новые звонки отмечаем защищёнными.
@@ -390,7 +439,7 @@ class SipEngine extends CallEngine {
       if (_isCurrent(leg)) _clearCall();
     }
     // АТС могла уже сама завершить звонок — тогда [endCall] его не тронет.
-    legs.forEach(endCall);
+    legs.forEach(_end);
   }
 
   /// Удерживает текущий звонок [sipCall] ради команды человека и возвращает его состояние; null — пока не вышло.
@@ -566,15 +615,18 @@ class SipEngine extends CallEngine {
     }
     // Библиотека звонок уже завершила, а экран ещё на месте (её событие о конце до нас не дошло) — убираем его сами:
     // «Завершить» должно убирать звонок всегда.
-    if (current.session.isEnded()) return _clearCall();
+    if (current.session.isEnded()) {
+      _media.release(current);
+      return _clearCall();
+    }
     // Неотвеченный входящий отклоняем явным «отклонено», а не «недоступен».
     final declining = c?.phase == CallPhase.incoming;
-    endCall(current, declining ? <String, dynamic>{'status_code': 603} : null);
+    _end(current, declining ? <String, dynamic>{'status_code': 603} : null);
   }
 
   @override
   void reject() {
-    if (call.value?.phase == CallPhase.incoming) endCall(_current, <String, dynamic>{'status_code': 486});
+    if (call.value?.phase == CallPhase.incoming) _end(_current, <String, dynamic>{'status_code': 486});
   }
 
   @override
@@ -664,7 +716,7 @@ class SipEngine extends CallEngine {
   void rejectOther({bool busy = false}) {
     if (other.value?.phase != CallPhase.incoming) return;
     // Те же ответы, что и у обычного входящего: «Отклонить» — 603, «Не беспокоить» — 486 (см. hangUp и reject).
-    endCall(_other, <String, dynamic>{'status_code': busy ? 486 : 603});
+    _end(_other, <String, dynamic>{'status_code': busy ? 486 : 603});
   }
 
   @override
@@ -779,6 +831,7 @@ class SipEngine extends CallEngine {
     _audio.close();
     _video.close();
     _connection.dispose();
+    _media.releaseAll();
     super.dispose();
   }
 }

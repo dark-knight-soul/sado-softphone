@@ -49,11 +49,17 @@ final _outgoing = <_Outgoing>[
   (method: 'clearMissed', arguments: null, call: (k) => k.clearMissed()),
   (method: 'proximity', arguments: true, call: (k) => k.setProximity(true)),
   (method: 'lockScreen', arguments: false, call: (k) => k.setOverLockScreen(false)),
+  (method: 'unlock', arguments: null, call: (k) => k.unlock()),
+  (method: 'hideFromCapture', arguments: true, call: (k) => k.hideFromCapture(true)),
+  (method: 'guardTouches', arguments: true, call: (k) => k.guardTouches(true)),
   (method: 'takePendingDial', arguments: null, call: (k) => k.takePendingDial()),
+  (method: 'takePendingHistory', arguments: null, call: (k) => k.takePendingHistory()),
   (method: 'takePendingSetup', arguments: null, call: (k) => k.takePendingSetup()),
   (method: 'ringSettings', arguments: null, call: (k) => k.ringSettings()),
   (method: 'pickRingtone', arguments: null, call: (k) => k.pickRingtone()),
   (method: 'setRingVibration', arguments: false, call: (k) => k.setRingVibration(false)),
+  (method: 'pushAvailable', arguments: null, call: (k) => k.pushAvailable()),
+  (method: 'pushStop', arguments: null, call: (k) => k.pushStop()),
   (method: 'pushInfo', arguments: null, call: (k) => k.pushInfo()),
   (method: 'takePushWake', arguments: null, call: (k) => k.takePushWake()),
   (
@@ -228,6 +234,7 @@ void main() {
     test('ответы «да/нет» и строки доходят как есть', () async {
       reply = (_) => true;
       expect(await keeper.takePushWake(), isTrue);
+      expect(await keeper.takePendingHistory(), isTrue);
       expect(await keeper.hasAutostartSettings(), isTrue);
       expect(await keeper.systemCallsSupported(), isTrue);
       reply = (_) => false;
@@ -254,6 +261,7 @@ void main() {
       expect(await keeper.hasAutostartSettings(), isFalse);
       expect(await keeper.systemCallsSupported(), isFalse);
       expect(await keeper.takePushWake(), isFalse);
+      expect(await keeper.takePendingHistory(), isFalse);
       expect(await keeper.takePendingDial(), isNull);
       expect(await keeper.appIcon(), isNull);
     });
@@ -351,6 +359,15 @@ void main() {
       expect(got, ['hangUp', 'accept', 'missedSeen', 'pushWake', 'pushToken']);
       expect(calls, isEmpty);
       expect(printed, isEmpty);
+    });
+
+    test('просьба показать историю: доходит и сразу убирается из очереди на телефоне', () async {
+      var asked = 0;
+      keeper.onHistoryRequest.listen((_) => asked++);
+      await fromPhone('historyRequest');
+      await pumpEventQueue();
+      expect(asked, 1);
+      expect([for (final call in calls) call.method], ['takePendingHistory']);
     });
 
     test('номер и ссылка настройки: доходят и сразу убираются из очереди на телефоне', () async {

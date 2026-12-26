@@ -64,11 +64,11 @@ final contactSectionsProvider = Provider<ContactSections>((ref) {
   final all = ref.watch(contactsProvider);
   // Справочник АТС по отделам, в порядке сервера. Тех, кто уже есть в своих контактах, не повторяем. Номера
   // сравниваем так же, как для контактов телефона (`visiblePhoneContactsProvider`): без пробелов и дефисов.
-  final own = {for (final c in all) normalizeNumber(c.number)};
+  final own = {for (final c in all) contactKey(c.number)};
   final directory = ref.watch(directoryProvider)?.entries ?? const <DirectoryEntry>[];
   final departments = <String, List<Contact>>{};
   for (final e in directory) {
-    if (own.contains(normalizeNumber(e.number))) continue;
+    if (own.contains(contactKey(e.number))) continue;
     final c = Contact(name: e.name, number: e.number);
     if (query.matches(c)) (departments[e.department] ??= []).add(c);
   }

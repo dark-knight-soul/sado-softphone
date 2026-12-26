@@ -18,6 +18,54 @@ class _TransferSpy extends DemoEngine {
 }
 
 void main() {
+  testWidgets('телефон заблокирован: перевод просит разблокировать, а без этого не открывается', (tester) async {
+    final engine = _TransferSpy();
+    final app = await pumpApp(tester, saved: realAccount, savedPassword: 'secret', engine: (_) => engine);
+    await callAndAnswer(tester, '1002');
+    app.keeper.unlocks = false;
+    await tester.tap(find.byKey(const Key('call.transfer')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(app.keeper.log, contains('unlock'));
+    expect(find.text('Сначала разблокируйте телефон'), findsWidgets);
+    expect(find.byKey(const Key('transfer.number')), findsNothing);
+
+    // Разблокировали — окно открылось. Пока набирали номер, телефон заблокировался снова: перевода нет.
+    app.keeper.unlocks = true;
+    await tester.tap(find.byKey(const Key('call.transfer')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    for (final d in '1005'.split('')) {
+      await tester.tap(find.byKey(Key('transfer.key.$d')));
+    }
+    await tester.pump();
+    app.keeper.unlocks = false;
+    await tester.tap(find.byKey(const Key('transfer.submit')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(engine.transferredTo, isNull);
+    engine.hangUp();
+    await tester.pumpAndSettle();
+  });
+
+  testWidgets('телефон заблокирован: «Соединить» двух собеседников тоже просит разблокировать', (tester) async {
+    final engine = DemoEngine();
+    final app = await pumpApp(tester, saved: realAccount, savedPassword: 'secret', engine: (_) => engine);
+    await startTwoCalls(tester, engine);
+    app.keeper.unlocks = false;
+    await tester.tap(find.byKey(const Key('call.connect')));
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(app.keeper.log, contains('unlock'));
+    expect(engine.call.value, isNotNull);
+    expect(engine.other.value, isNotNull, reason: 'разговоры не соединены');
+
+    app.keeper.unlocks = true;
+    await tester.tap(find.byKey(const Key('call.connect')));
+    await tester.pumpAndSettle();
+    expect(engine.other.value, isNull);
+    expect(engine.call.value, isNull);
+  });
+
   testWidgets('перевод звонка: вводим номер — звонок переводится и завершается; до ответа кнопка неактивна', (
     tester,
   ) async {

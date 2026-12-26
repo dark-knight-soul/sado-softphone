@@ -33,7 +33,7 @@ void main() {
     _entry('1006', DateTime(2026, 3, 1, 12)),
     _entry('1007', DateTime(2025, 12, 31, 12)),
   ];
-  String? nameOf(String number) => number == '1005' ? 'Склад' : null;
+  String? nameOf(String number, {bool dialed = false}) => number == '1005' ? 'Склад' : null;
 
   test('по дням: заголовки и отметки «первая / последняя» внутри каждого дня', () {
     final items = historyListOf(entries, today: today, byDay: true, nameOf: nameOf);

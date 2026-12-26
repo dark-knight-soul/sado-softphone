@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sado/core/models/account.dart';
 import 'package:sado/core/models/push_info.dart';
+import 'package:sado/core/settings/settings_controller.dart';
 import 'package:sado/core/storage/prefs_provider.dart';
 import 'package:sado/platform/noop_call_keeper.dart';
 import 'package:sado/platform/phone_event.dart';
@@ -22,6 +23,14 @@ const _info = PushInfo(provider: 'fcm', project: 'my-pbx', token: 'device-token-
 /// «Телефон», который отвечает на вопрос о push только тогда, когда скажет тест: каждый вопрос ждёт своего ответа.
 class _SlowPush implements PhonePush {
   final questions = <Completer<PushInfo?>>[];
+
+  int stops = 0;
+
+  @override
+  Future<bool> pushAvailable() async => true;
+
+  @override
+  Future<void> pushStop() async => stops++;
 
   @override
   Future<PushInfo?> pushInfo() => (questions..add(Completer<PushInfo?>())).last.future;
@@ -67,6 +76,42 @@ void main() {
     final keeper = NoopCallKeeper();
     expect(await keeper.pushInfo(), isNull);
     expect(await keeper.takePushWake(), isFalse);
+  });
+
+  test('режим не выбран — адрес у Google не просим; включили — просим, выключили — отзываем', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final phone = _SlowPush();
+    final container = ProviderContainer(
+      overrides: [
+        prefsProvider.overrideWithValue(prefs),
+        sessionProvider.overrideWith(_Session.new),
+        phonePushProvider.overrideWithValue(phone),
+      ],
+    );
+    addTearDown(container.dispose);
+    container.listen(pushInfoProvider, (_, _) {});
+    expect(await container.read(pushAvailableProvider.future), isTrue, reason: 'настройку показываем и до включения');
+    phone.onPushTokenChanged.emit(null);
+    await pumpEventQueue();
+    expect(phone.questions, isEmpty);
+
+    final settings = container.read(settingsProvider.notifier);
+    settings.setPushWake(true);
+    await pumpEventQueue();
+    phone.questions.single.complete(_info);
+    await pumpEventQueue();
+    expect(container.read(pushInfoProvider), _info);
+
+    // Адрес сменился, а пока спрашивали новый, режим выключили: запоздавший ответ уже не нужен.
+    phone.onPushTokenChanged.emit(null);
+    await pumpEventQueue();
+    settings.setPushWake(false);
+    await pumpEventQueue();
+    phone.questions.last.complete(_info);
+    await pumpEventQueue();
+    expect(container.read(pushInfoProvider), isNull);
+    expect(phone.stops, 1);
   });
 
   testWidgets('вход в демонстрацию и выход из неё, пока телефон медлит: прежние ответы не записываются, '

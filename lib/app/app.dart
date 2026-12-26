@@ -17,6 +17,7 @@ import '../features/calls/ui/widgets/call_screen_exit.dart';
 import '../session/session_controller.dart';
 import '../sip/models/call_failure.dart';
 import '../sip/models/call_info.dart';
+import 'covered_touch_controller.dart';
 import 'home_shell.dart';
 
 /// Корень приложения: оформление (стиль, набор значков, светлая или тёмная тема) и язык из настроек,
@@ -64,8 +65,19 @@ class RootView extends ConsumerWidget {
     // оказался бы под ними, а окно перевода пережило бы сам разговор) и клавиатуру телефона.
     // То же, когда звонки меняются местами (окно перевода иначе перевело бы уже другого собеседника)
     // и когда во время разговора звонит второй — карточка с «Ответить» не должна оказаться под окном.
+    // Убираем сразу, без плавного ухода: экран звонка виден и поверх блокировки, и уезжающая форма контакта показала бы
+    // имя и номер тому, у кого в руках запертый телефон.
     void closeOverlays() {
-      Navigator.of(context).popUntil((route) => route.isFirst);
+      final navigator = Navigator.of(context);
+      while (true) {
+        late Route<Object?> top;
+        navigator.popUntil((route) {
+          top = route;
+          return true;
+        });
+        if (top.isFirst) break;
+        navigator.removeRoute(top);
+      }
       FocusManager.instance.primaryFocus?.unfocus();
     }
 
@@ -101,12 +113,22 @@ class RootView extends ConsumerWidget {
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(text)));
     });
+    ref.listen(coveredTouchProvider, (_, _) {
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(S.of(context).coveredByOtherApp)));
+    });
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: overlayFor(SadoStyle.of(context).palette.bg),
       child: Stack(
         fit: StackFit.expand,
         children: [
-          signedIn ? const HomeShell() : const LoginScreen(),
+          // Во время звонка до главного экрана не должна дотянуться и клавиатура: экран звонка виден поверх
+          // блокировки, и с внешней клавиатуры (Tab, Enter) под ним открывались бы контакты и настройки.
+          ExcludeFocus(excluding: phase != null, child: signedIn ? const HomeShell() : const LoginScreen()),
+          // Экран звонка проявляется не сразу, а виден он и поверх блокировки: без этого фона в первые кадры сквозь него
+          // просвечивали бы история и контакты.
+          if (phase != null) ColoredBox(color: SadoStyle.of(context).palette.bg),
           // Экран звонка лежит поверх главного. Пока он на виду, озвучка экрана не должна «видеть» под ним
           // клавиши набора и вкладки: на глаз их нет, а палец с озвучкой на них попадал бы.
           // Экраны звонка появляются и уходят плавно. Уходящий экран дорисовывает свой последний звонок

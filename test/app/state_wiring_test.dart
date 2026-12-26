@@ -37,6 +37,7 @@ Map<String, PhoneEvent<Object?>> _events(NoopCallKeeper phone) => {
   'onMissedSeen': phone.onMissedSeen,
   'onDialRequest': phone.onDialRequest,
   'onSetupRequest': phone.onSetupRequest,
+  'onHistoryRequest': phone.onHistoryRequest,
   'onPushWake': phone.onPushWake,
   'onPushTokenChanged': phone.onPushTokenChanged,
   'onSystemCall': phone.onSystemCall,
@@ -160,8 +161,14 @@ void main() {
   });
 
   testWidgets('приложение закрыто — на события телефона никто не подписан', (tester) async {
-    final keeper = (await pumpApp(tester, saved: realAccount, savedPassword: 'secret')).keeper;
-    // Пока приложение работает, слушают все: уведомление, журнал, ссылки, push, система звонков.
+    final keeper = (await pumpApp(
+      tester,
+      saved: {...realAccount, 'pushWake': true},
+      savedPassword: 'secret',
+      keeper: RecordingKeeper()..push = const PushInfo(provider: 'fcm', project: 'p', token: 't'),
+    )).keeper;
+    // Пока приложение работает, слушают все: уведомление, журнал, ссылки, push, система звонков. За адресом push
+    // следим, только когда выбран режим «будить по звонку».
     expect(_listened(keeper), _events(keeper).keys.toList());
 
     await tester.pumpWidget(const SizedBox());
@@ -171,6 +178,7 @@ void main() {
     keeper.onHangUp.emit(null);
     keeper.onMissedSeen.emit(null);
     keeper.onDialRequest.emit('1002');
+    keeper.onHistoryRequest.emit(null);
     keeper.onPushWake.emit(null);
     keeper.onPushTokenChanged.emit(null);
     await tester.pump();
@@ -314,13 +322,13 @@ void main() {
       expect(tester.widget<Text>(find.byKey(const Key('call.title'))).data, 'Вера Пак');
       expect(app.keeper.log.where((e) => e.startsWith('ring:')).last, contains('Вера Пак'));
 
-      // Имя, которое прислала сама АТС, контакты не перебивают.
+      // Имя из справочника главнее присланного: присланное звонящий выбирает сам.
       engine.hangUp();
       await tester.pumpAndSettle();
       engine.simulateIncoming(number: '1020', name: 'Бухгалтерия');
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 300));
-      expect(container.read(callProvider)!.name, 'Бухгалтерия');
+      expect(container.read(callProvider)!.name, 'Вера Пак');
       engine.hangUp();
       await tester.pumpAndSettle();
     });

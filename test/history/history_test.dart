@@ -60,6 +60,35 @@ void main() {
     expect(find.byKey(const Key('settings.demoIncoming')), findsNothing);
   });
 
+  testWidgets('перезвон на служебный код, который прислал звонящий: код встаёт в поле набора, звонок не начинается', (
+    tester,
+  ) async {
+    Map<String, Object> entry(String number, String kind) => {
+      'number': number,
+      'kind': kind,
+      'seconds': 0,
+      'at': DateTime.now().millisecondsSinceEpoch,
+    };
+    final history = jsonEncode([entry('*72900000001', 'missed'), entry('*97', 'outgoing')]);
+    await pumpApp(tester, saved: {...realAccount, 'history': history}, savedPassword: 'secret');
+    await tester.tap(find.byKey(tabKey(AppTab.history)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('*72900000001'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('call.hangup')), findsNothing);
+    expect(find.byKey(const Key('dialer.call')).hitTestable(), findsOneWidget, reason: 'открылся набор номера');
+    expect(find.textContaining('72900000001').hitTestable(), findsOneWidget);
+
+    // Код, который человек набирал сам, повторяется сразу.
+    await tester.tap(find.byKey(tabKey(AppTab.history)));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('*97'));
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const Key('call.hangup')), findsOneWidget);
+    await tester.tap(find.byKey(const Key('call.hangup')));
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('номер под именем — в читаемом виде, как в контактах: в истории и на экране звонка', (tester) async {
     final history = jsonEncode([
       {

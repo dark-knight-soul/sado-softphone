@@ -137,12 +137,28 @@ void main() {
       expect(readLatestRelease(200, body('0.9.0', _page), current: '1.0.0'), isA<UpToDate>());
     });
 
-    test('чужой адрес, плохой ответ или статус — не удалось', () {
-      expect(readLatestRelease(200, body('v9.0.0', 'https://evil.example/sado.apk')), isA<UpdateFailed>());
-      expect(
-        readLatestRelease(200, body('v9.0.0', 'https://github.com/dark-knight-soul/sado-softphone.evil/')),
-        isA<UpdateFailed>(),
-      );
+    test('ссылка из ответа не берётся: страница собирается из номера версии', () {
+      for (final url in ['https://evil.example/sado.apk', '$_page/../../../../../evil/app', '$_page/%2e%2e/%2e%2e/x']) {
+        final result = readLatestRelease(200, body('v1.2.0', url), current: '1.0.0');
+        expect((result as UpdateAvailable).url, _page, reason: url);
+      }
+    });
+
+    test('метка выпуска с лишними знаками — не удалось', () {
+      for (final tag in [
+        'v9.0.0-/../../x',
+        'v9.0.0+%2e%2e',
+        'v9.0.0-?a=b',
+        'v9.0.0-#x',
+        'v9.0.0- x',
+        '9.0.0-${'a' * 60}',
+      ]) {
+        expect(readLatestRelease(200, body(tag, _page)), isA<UpdateFailed>(), reason: tag);
+      }
+      expect(readLatestRelease(200, body('v9.0.0-beta.1', _page)), isA<UpdateAvailable>());
+    });
+
+    test('плохой ответ или статус — не удалось', () {
       expect(readLatestRelease(404, body('v9.0.0', _page)), isA<UpdateFailed>());
       expect(readLatestRelease(200, 'not json'), isA<UpdateFailed>());
       expect(readLatestRelease(200, '[]'), isA<UpdateFailed>());

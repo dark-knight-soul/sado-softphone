@@ -19,10 +19,12 @@
     <!-- Входящий звонок: показать на весь экран поверх блокировки, вибрация. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Пока открыт SADO, чужие окна поверх него не показываются: подложная картинка не заставит нажать не то. -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Попросить снять ограничение батареи, иначе в глубоком сне телефон отключает приложению сеть. -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
-    <!-- Камера — только для сканера QR-кода на экране входа; спрашивается, когда сканер открывают. -->
+    <!-- Камера — для сканера QR-кода на экране входа и для видеозвонков; спрашивается, когда она понадобилась. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <!-- Микрофон нужен, но телефон без него (планшет) тоже подойдёт; без камеры приложение тоже работает. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
@@ -35,10 +37,12 @@
         android:fullBackupContent="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:icon="@mipmap/ic_launcher">
+        <!-- singleTask: окно всегда одно. Мотор звонков у приложения один, и второе окно, открытое чужим приложением
+             внутри своей задачи, отобрало бы его у первого. -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
-            android:launchMode="singleTop"
+            android:launchMode="singleTask"
             android:screenOrientation="portrait"
             android:taskAffinity=""
             android:theme="@style/LaunchTheme"
@@ -52,6 +56,12 @@
             <meta-data
               android:name="io.flutter.embedding.android.NormalTheme"
               android:resource="@style/NormalTheme"
+              />
+            <!-- Ссылки разбирает MainActivity.kt. Сам Flutter их не трогает: иначе он передал бы ссылку настройки,
+                 а в ней бывает пароль, как адрес экрана. -->
+            <meta-data
+              android:name="flutter_deeplinking_enabled"
+              android:value="false"
               />
             <!-- Ссылки tel: и sip: из браузера, мессенджеров и контактов. Окно только подставляет номер
                  на экране набора, звонок человек начинает сам. Права CALL_PHONE и ACTION_CALL не нужны. -->
@@ -191,10 +201,12 @@
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Приём входящих звонков своей АТС: приложение остаётся зарегистрированным" />
         </service>
-        <!-- Автозапуск после включения телефона и после обновления приложения (BootReceiver.kt). -->
+        <!-- Автозапуск после включения телефона и после обновления приложения (BootReceiver.kt).
+             exported="false": сообщения самой системы всё равно приходят, а чужое приложение не сможет
+             подделать «включение телефона» (QUICKBOOT_POWERON система не защищает). -->
         <receiver
             android:name=".BootReceiver"
-            android:exported="true">
+            android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />

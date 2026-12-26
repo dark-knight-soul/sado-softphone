@@ -1,0 +1,7 @@
+• The incoming call screen now opens on a locked phone on earlier Android versions too
+• After a restart or an update SADO comes back online by itself, with no white screen
+• Merge and Transfer no longer drop the call when the PBX hangs up early
+• Losing the network during a consultation no longer ends both calls
+• A call missed while the phone is locked leaves a notification and a dot in the bottom bar
+• The camera no longer turns on by itself
+• Better screen reader support, security fixes

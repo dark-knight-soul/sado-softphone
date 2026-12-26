@@ -23,10 +23,16 @@ class NoopCallKeeper implements CallKeeper {
   final PhoneEvent<void> onMissedSeen = PhoneEvent();
 
   @override
+  final PhoneEvent<void> onCoveredTouch = PhoneEvent();
+
+  @override
   final PhoneEvent<String> onDialRequest = PhoneEvent();
 
   @override
   final PhoneEvent<String> onSetupRequest = PhoneEvent();
+
+  @override
+  final PhoneEvent<void> onHistoryRequest = PhoneEvent();
 
   @override
   final PhoneEvent<void> onPushWake = PhoneEvent();
@@ -64,6 +70,9 @@ class NoopCallKeeper implements CallKeeper {
   Future<void> hide() async {}
 
   @override
+  bool get tellsMissed => false;
+
+  @override
   Future<void> missed({required String title, required String text}) async {}
 
   @override
@@ -95,6 +104,12 @@ class NoopCallKeeper implements CallKeeper {
   // ---- Push ----
 
   @override
+  Future<bool> pushAvailable() async => false;
+
+  @override
+  Future<void> pushStop() async {}
+
+  @override
   Future<PushInfo?> pushInfo() async => null;
 
   @override
@@ -109,10 +124,24 @@ class NoopCallKeeper implements CallKeeper {
   Future<String?> takePendingSetup() async => null;
 
   @override
+  Future<bool> takePendingHistory() async => false;
+
+  @override
   Future<QrScan> scanQr({required String hint, required String close}) async => const QrScan(QrScanStatus.unavailable);
 
   @override
   Future<void> openUrl(String url) async {}
+
+  // ---- Окно приложения ----
+
+  @override
+  Future<bool> unlock() async => true;
+
+  @override
+  Future<void> hideFromCapture(bool on) async {}
+
+  @override
+  Future<void> guardTouches(bool on) async {}
 
   // ---- Настройки телефона ----
 

@@ -66,6 +66,9 @@ class Settings {
   /// будит телефон push-уведомлением. Действует, только если на телефоне есть push (см. push_info_controller.dart).
   final bool pushWake;
 
+  /// Режим «будить по звонку» выбран и действует: без «Звонков в фоне» его и на экране нет.
+  bool get wakeByPush => backgroundLink && pushWake;
+
   /// Пробный режим «Системные звонки»: сообщать системе звонков телефона о звонках приложения
   /// (см. system_calls_bridge.dart). По умолчанию выключен.
   final bool systemCalls;

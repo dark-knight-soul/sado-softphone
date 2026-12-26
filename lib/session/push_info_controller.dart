@@ -9,9 +9,16 @@ import '../platform/phone_push.dart';
 import 'account_phone.dart';
 import 'session_controller.dart';
 
-/// Как АТС может разбудить этот телефон push-уведомлением; null — push здесь нет (сборка без сервисов
-/// Google, телефон без них, не Android) или его нет у учётной записи (демонстрация — см. account_phone.dart).
-/// Спрашивается у телефона при запуске и когда адрес сменился.
+/// Есть ли у этого телефона (и у учётной записи: в демонстрации — нет) push, то есть показывать ли настройку «будить
+/// по звонку». Узнаём, не обращаясь к Google.
+final pushAvailableProvider = FutureProvider<bool>(
+  (ref) => ref.watch(sessionProvider.select(ref.watch(phonePushForProvider))).pushAvailable(),
+);
+
+/// Как АТС может разбудить этот телефон push-уведомлением; null — режим «будить по звонку» не выбран, push здесь нет
+/// (сборка без сервисов Google, телефон без них, не Android) или его нет у учётной записи (демонстрация —
+/// см. account_phone.dart). Спрашивается у телефона при запуске, когда режим включили и когда адрес сменился.
+/// Пока режим не выбран, не спрашиваем: телефон при этом регистрируется у Google.
 class PushInfoController extends Notifier<PushInfo?> {
   /// Через сколько спрашивать снова, если режим выбран, а телефон сведений не дал (например, сервисы Google
   /// ещё не проснулись после включения телефона). После последней попытки ждём до следующего запуска.
@@ -34,9 +41,17 @@ class PushInfoController extends Notifier<PushInfo?> {
     final phone = _phone = ref.watch(sessionProvider.select(ref.watch(phonePushForProvider)));
     ref.onDispose(phone.onPushTokenChanged.listen((_) => unawaited(refresh())));
     ref.onDispose(() => _retry?.cancel());
-    // Режим включили — сведения нужны сейчас, даже если прошлые попытки кончились.
-    ref.listen(settingsProvider.select((s) => s.pushWake), (_, on) {
-      if (on && state == null) unawaited(refresh());
+    // Режим включили — сведения нужны сейчас, даже если прошлые попытки кончились. Выключили — адрес отзываем:
+    // нынешний вопрос, если он ещё идёт, уже ничей.
+    ref.listen(settingsProvider.select((s) => s.wakeByPush), (_, on) {
+      if (on) {
+        if (state == null) unawaited(refresh());
+        return;
+      }
+      _generation++;
+      _retry?.cancel();
+      state = null;
+      unawaited(phone.pushStop());
     });
     unawaited(refresh());
     return null;
@@ -45,6 +60,7 @@ class PushInfoController extends Notifier<PushInfo?> {
   Future<void> refresh() async {
     _retry?.cancel();
     _attempt = 0;
+    if (!ref.read(settingsProvider).wakeByPush) return;
     await _ask();
   }
 
@@ -61,8 +77,7 @@ class PushInfoController extends Notifier<PushInfo?> {
     // Пока ждали ответа, контроллер закрыли или пересобрали (вход в демонстрацию, выход из неё): ответ прежний.
     if (!ref.mounted || generation != _generation) return;
     if (info != state) state = info;
-    // Повторяем, только если режим выбран: там, где push нет вовсе, спрашивать снова незачем.
-    if (info == null && ref.read(settingsProvider).pushWake && _attempt < retryAfter.length) {
+    if (info == null && _attempt < retryAfter.length) {
       // Таймер повтора один: если вопросы пересеклись (refresh() посреди вопроса), прежний таймер снимаем.
       _retry?.cancel();
       _retry = Timer(retryAfter[_attempt++], () => unawaited(_ask()));
@@ -76,7 +91,7 @@ final pushInfoProvider = NotifierProvider<PushInfoController, PushInfo?>(PushInf
 /// звонки в фоне разрешены, человек вошёл и push у него есть ([pushInfoProvider]; у демонстрации — нет).
 /// Значение — то, что нужно сообщить АТС; null — режим не действует.
 final activePushInfoProvider = Provider<PushInfo?>((ref) {
-  final chosen = ref.watch(settingsProvider.select((s) => s.backgroundLink && s.pushWake));
+  final chosen = ref.watch(settingsProvider.select((s) => s.wakeByPush));
   final signedIn = ref.watch(sessionProvider.select((account) => account != null));
   if (!chosen || !signedIn) return null;
   return ref.watch(pushInfoProvider);

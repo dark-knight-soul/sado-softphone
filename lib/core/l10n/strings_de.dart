@@ -403,6 +403,21 @@ class _De extends S {
   @override
   String get micMuted => "Mikrofon stumm";
   @override
+  String get badServer => 'Ungültige Serveradresse';
+  @override
+  String get unlockFirst => 'Entsperren Sie zuerst das Telefon';
+  @override
+  String get coveredByOtherApp => 'Eine andere App verdeckt SADO. Schließen Sie sie und tippen Sie erneut';
+  @override
+  String get signOutContacts => 'Kontakte löschen?';
+  @override
+  String get signOutContactsNote =>
+      'Die in SADO gespeicherten Kontakte bleiben auf diesem Telefon. Wer sich als Nächstes anmeldet, sieht sie.';
+  @override
+  String get signOutErase => 'Löschen und abmelden';
+  @override
+  String get signOutKeep => 'Behalten und abmelden';
+  @override
   String get signOutFailed => "Abmelden fehlgeschlagen. Bitte erneut versuchen";
 
   @override

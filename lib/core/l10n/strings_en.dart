@@ -398,6 +398,21 @@ class _En extends S {
   @override
   String get micMuted => "Microphone muted";
   @override
+  String get badServer => 'Invalid server address';
+  @override
+  String get unlockFirst => 'Unlock the phone first';
+  @override
+  String get coveredByOtherApp => 'Another app is covering SADO. Close it and tap again';
+  @override
+  String get signOutContacts => 'Delete contacts?';
+  @override
+  String get signOutContactsNote =>
+      'The contacts you saved in SADO will stay on this phone. Whoever signs in next will see them.';
+  @override
+  String get signOutErase => 'Delete and sign out';
+  @override
+  String get signOutKeep => 'Keep and sign out';
+  @override
   String get signOutFailed => "Could not sign out. Try again";
 
   @override

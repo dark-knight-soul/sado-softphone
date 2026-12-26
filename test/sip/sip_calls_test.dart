@@ -9,6 +9,7 @@ import 'package:sado/sip/models/audio_route.dart';
 import 'package:sado/sip/models/call_failure.dart';
 import 'package:sado/sip/models/call_info.dart';
 import 'package:sado/sip/models/link_status.dart';
+import 'package:sado/sip/real/sip_media.dart';
 import 'package:sip_ua/sip_ua.dart' as sip;
 
 import '../support/sip/engine_rig.dart';
@@ -1753,6 +1754,82 @@ void main() {
       final next = await rig.talkOut(tester, '1003');
       expect(next.log, isEmpty);
       expect(rig.failures, isEmpty);
+    });
+  });
+
+  group('микрофон законченного звонка (SipMedia)', () {
+    engineTest('чужой перевод снят, а библиотека всё равно открыла микрофон — закрываем', (tester, rig) async {
+      await rig.online();
+      final foreign = rig.helper.outgoingUnasked('1009');
+      final mic = FakeMediaStream('late', video: false);
+      foreign.session.streamOpened(mic);
+      await tester.pump();
+      expect(mic.audio.stopped, isTrue);
+      expect(mic.disposed, isTrue);
+    });
+
+    engineTest('поток идущего звонка и поток собеседника не трогаем', (tester, rig) async {
+      await rig.online();
+      final talk = await rig.talkOut(tester);
+      final mic = FakeMediaStream('own', video: false);
+      talk.session.streamOpened(mic);
+      final foreign = rig.helper.outgoingUnasked('1009');
+      final theirs = FakeMediaStream('theirs', video: false);
+      foreign.session.streamOpened(theirs, originator: sip.Originator.remote);
+      await tester.pump();
+      expect(mic.audio.stopped, isFalse);
+      expect(theirs.audio.stopped, isFalse);
+    });
+
+    engineTest('звонок закончился — микрофон закрыт, даже если библиотека его не закрыла', (tester, rig) async {
+      await rig.online();
+      final talk = await rig.talkOut(tester);
+      final mic = FakeMediaStream('own', video: false);
+      talk.session.streamOpened(mic);
+      rig.helper.end(talk);
+      await tester.pump();
+      expect(mic.audio.stopped, isTrue);
+      expect(mic.disposed, isTrue);
+    });
+
+    engineTest('пришёл другой звонок с тем же номером звонка: с экрана прежний без микрофона не уходит', (
+      tester,
+      rig,
+    ) async {
+      await rig.online();
+      final talk = await rig.talkOut(tester);
+      final mic = FakeMediaStream('own', video: false);
+      talk.session.streamOpened(mic);
+      final twin = rig.helper.incomingTwin(talk);
+      if (!twin.session.ended) rig.helper.fail(twin, cause: 'Canceled');
+      await tester.pump(SipMedia.endTimeout);
+      await tester.pump();
+      expect(twin.session.ended, isTrue, reason: 'второй на экран не попал и снят');
+      expect(rig.engine.call.value, isNull);
+      expect(talk.session.ended, isTrue, reason: 'ушёл с экрана — закончен и у библиотеки');
+      expect(mic.audio.stopped, isTrue);
+    });
+
+    engineTest('звонок, созданный после остановки связи, снят, и его микрофон закрыт', (tester, rig) async {
+      await rig.online();
+      rig.disposeEngine();
+      final late = rig.helper.incoming('1009');
+      final mic = FakeMediaStream('late', video: false);
+      late.session.streamOpened(mic);
+      await tester.pump(SipMedia.endTimeout);
+      await tester.pump();
+      expect(late.session.ended, isTrue);
+      expect(mic.audio.stopped, isTrue);
+    });
+
+    engineTest('движок закрыли посреди разговора — микрофон закрыт', (tester, rig) async {
+      await rig.online();
+      final talk = await rig.talkOut(tester);
+      final mic = FakeMediaStream('own', video: false);
+      talk.session.streamOpened(mic);
+      rig.disposeEngine();
+      await tester.pump();
+      expect(mic.audio.stopped, isTrue);
     });
   });
 

@@ -39,6 +39,9 @@ class DemoCallService implements CallService {
   @override
   Future<void> hide() => _phone.hide();
 
+  @override
+  bool get tellsMissed => false;
+
   /// Пропущенный в демонстрации — ненастоящий: уведомления нет.
   @override
   Future<void> missed({required String title, required String text}) async {}

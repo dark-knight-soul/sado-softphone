@@ -4,10 +4,13 @@
 // Тесты идут на настоящем сеансе (SessionController): повторный выход не допускает он сам, а кнопка только
 // показывает, что выход идёт. Стирание пароля в подделке «задерживается», пока тест его не отпустит.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:sado/core/models/contact.dart';
 import 'package:sado/session/session_controller.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/actions.dart';
 import '../support/pump_app.dart';
@@ -96,6 +99,55 @@ void main() {
     await tester.pumpAndSettle();
     expect(app.passwords.clears, 2, reason: 'повторное нажатие — новый выход');
     expect(find.byKey(const Key('login.submit')), findsOneWidget);
+  });
+
+  group('свои контакты при выходе', () {
+    final saved = {
+      ...realAccount,
+      'phoneContacts': true,
+      'contacts': jsonEncode([const Contact(name: 'Анна', number: '1009').toJson()]),
+    };
+
+    testWidgets('«Отмена» и закрытие листа — не выходим', (tester) async {
+      final app = await _openSettings(tester, saved: saved);
+      await tester.tap(find.byKey(_button));
+      await tester.pumpAndSettle();
+      expect(find.text('Удалить контакты?'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('signOut.cancel')));
+      await tester.pumpAndSettle();
+      expect(app.passwords.clears, 0);
+      expect(containerOf(tester).read(sessionProvider), isNotNull);
+
+      await tester.tap(find.byKey(_button));
+      await tester.pumpAndSettle();
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(app.passwords.clears, 0);
+    });
+
+    testWidgets('«Удалить и выйти» стирает их с телефона', (tester) async {
+      await _openSettings(tester, saved: saved);
+      await tester.tap(find.byKey(_button));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('signOut.eraseContacts')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('login.submit')), findsOneWidget);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('contacts'), isNull);
+      expect(prefs.getBool('phoneContacts'), isFalse);
+    });
+
+    testWidgets('«Оставить и выйти» их не трогает', (tester) async {
+      await _openSettings(tester, saved: saved);
+      await tester.tap(find.byKey(_button));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('signOut.keepContacts')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('login.submit')), findsOneWidget);
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.getString('contacts'), contains('Анна'));
+      expect(prefs.getBool('phoneContacts'), isTrue);
+    });
   });
 
   testWidgets('демонстрация: «Выйти» ведёт на экран входа', (tester) async {

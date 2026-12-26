@@ -14,7 +14,7 @@ import 'live_calls.dart';
 /// Это единственное место, где состояние приложения слушает звонки движка ([CallEngine.call]
 /// и [CallEngine.other]) и где решается, что из них показывать:
 ///
-///  - имя из контактов, если АТС имени не прислала. Контакты могут догрузиться уже во время звонка
+///  - имя из контактов; если там номера нет — то, что прислала АТС. Контакты могут догрузиться уже во время звонка
 ///    (приложение разбудил push — адресная книга и справочник ещё читаются): тогда имя появится, как только
 ///    они готовы;
 ///  - правило «Не беспокоить» ([_dndBlocks]): заблокированный входящий отклоняется и не показывается вовсе.
@@ -85,7 +85,8 @@ class ShownCallsController extends Notifier<LiveCalls> {
   LiveCalls _namedCalls(CallEngine engine) =>
       LiveCalls(current: _named(engine.call.value), other: _named(engine.other.value));
 
-  /// Имя из контактов, если АТС имени не прислала.
+  /// Имя из контактов или справочника; номера там нет — остаётся присланное. Не наоборот: присланное имя звонящий
+  /// выбирает сам и мог бы назваться вашим знакомым.
   ///
   /// Имена могут появиться позже самого звонка: приложение разбудил push, а адресная книга и справочник
   /// ещё читаются; или человек сохранил контакт во время разговора. За их сменой следит подписка из [build].
@@ -94,9 +95,9 @@ class ShownCallsController extends Notifier<LiveCalls> {
   /// движку передаёт отдельная связка — video_permission_bridge.dart. Иначе вход в учётную запись замыкал
   /// провайдеры в круг: справочник → связь с АТС → уведомления → звонки → возможности АТС → справочник.
   CallInfo? _named(CallInfo? call) {
-    if (call == null || call.name != null) return call;
-    final known = ref.read(contactNamesProvider).nameOf(call.number);
-    return known == null ? call : call.withName(known);
+    if (call == null) return call;
+    final known = ref.read(contactNamesProvider).nameOf(call.number, dialed: !call.incoming);
+    return known == null || known == call.name ? call : call.withName(known);
   }
 }
 

@@ -155,8 +155,7 @@ class EngineOwner {
   /// Если ответы разойдутся (телефон не успел ответить здесь или там), их сверяет управление сном: оно не уснёт,
   /// пока АТС не узнает действующие сведения (push_sleep_controller.dart).
   Future<PushInfo?> _pushAtStart(Account account) async {
-    final settings = _ref.read(settingsProvider);
-    if (!settings.backgroundLink || !settings.pushWake) return null;
+    if (!_ref.read(settingsProvider).wakeByPush) return null;
     try {
       return await _ref.read(phonePushForProvider)(account).pushInfo().timeout(const Duration(seconds: 4));
     } catch (e, stack) {

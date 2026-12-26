@@ -414,7 +414,7 @@ void main() {
       expect(_named(s.swapCalls), isSemantics(isButton: true, isLiveRegion: false));
 
       await _press(tester, 'call.swap');
-      expect(tester.getSemantics(strip), isSemantics(label: '${s.onHold}: Склад', isLiveRegion: true));
+      expect(tester.getSemantics(strip), isSemantics(label: '${s.onHold}: Шерзод Рахимов', isLiveRegion: true));
       engine.hangUp();
       engine.hangUp();
       await tester.pumpAndSettle();
@@ -460,11 +460,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     final s = _strings(tester);
     expect(s.secondCallFrom('Склад'), 'Второй звонок: Склад');
+    // Номер есть в контактах — имя оттуда, а не присланное звонящим.
 
     // Мелодии у второго звонка нет — карточка сама просит озвучку прочитать её, как только появилась.
     expect(
       tester.getSemantics(find.byKey(const Key('call.waiting'))),
-      isSemantics(label: s.secondCallFrom('Склад'), isLiveRegion: true),
+      isSemantics(label: s.secondCallFrom('Шерзод Рахимов'), isLiveRegion: true),
     );
     // Слова с карточки отдельно не повторяются.
     expect(find.semantics.byLabel(s.secondCall), findsNothing);

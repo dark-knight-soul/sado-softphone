@@ -10,7 +10,7 @@ import 'noop_call_keeper.dart';
 // файла подключают Android-реализации (test/architecture_test.dart).
 //
 // Узкие провайдеры — каждый в своём файле рядом с договором: callServiceProvider (call_service_provider.dart),
-// phoneCallSystemProvider, phonePushProvider, phoneLinksProvider, phoneSettingsProvider. Так экран подключает
+// phoneCallSystemProvider, phonePushProvider, phoneLinksProvider, phoneSettingsProvider, phoneWindowProvider. Так экран подключает
 // только то, что ему нужно, и по строке `import` видно, зачем ему телефон.
 
 /// Связь с телефоном целиком — одна на всё приложение. В тестах подменяется подделкой, которая записывает,

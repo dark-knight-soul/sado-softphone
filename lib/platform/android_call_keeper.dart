@@ -25,11 +25,17 @@ class AndroidCallKeeper implements CallKeeper {
           onAccept.emit(null);
         case 'missedSeen':
           onMissedSeen.emit(null);
+        case 'coveredTouch':
+          onCoveredTouch.emit(null);
         case 'dialRequest':
           final number = call.arguments;
           if (number is String) onDialRequest.emit(number);
           // Номер уже доставлен событием — убираем его из очереди, чтобы он не всплыл при следующем запуске.
           unawaited(takePendingDial());
+        case 'historyRequest':
+          onHistoryRequest.emit(null);
+          // Так же: просьба доставлена — второй раз она не нужна.
+          unawaited(takePendingHistory());
         case 'pushWake':
           onPushWake.emit(null);
         case 'systemCall':
@@ -85,10 +91,16 @@ class AndroidCallKeeper implements CallKeeper {
   final PhoneEvent<void> onMissedSeen = PhoneEvent();
 
   @override
+  final PhoneEvent<void> onCoveredTouch = PhoneEvent();
+
+  @override
   final PhoneEvent<String> onDialRequest = PhoneEvent();
 
   @override
   final PhoneEvent<String> onSetupRequest = PhoneEvent();
+
+  @override
+  final PhoneEvent<void> onHistoryRequest = PhoneEvent();
 
   @override
   final PhoneEvent<void> onPushWake = PhoneEvent();
@@ -177,7 +189,13 @@ class AndroidCallKeeper implements CallKeeper {
   Future<String?> takePendingSetup() => _invoke<String>('takePendingSetup');
 
   @override
+  Future<bool> takePendingHistory() async => await _invoke<bool>('takePendingHistory') ?? false;
+
+  @override
   Future<void> hide() => _invoke<void>('hide');
+
+  @override
+  bool get tellsMissed => true;
 
   @override
   Future<void> missed({required String title, required String text}) =>
@@ -192,12 +210,28 @@ class AndroidCallKeeper implements CallKeeper {
   @override
   Future<void> setOverLockScreen(bool on) => _invoke<void>('lockScreen', on);
 
+  // Телефон не ответил — считаем, что он заблокирован: лучше не перевести звонок, чем дать это сделать чужому.
+  @override
+  Future<bool> unlock() async => await _invoke<bool>('unlock') ?? false;
+
+  @override
+  Future<void> hideFromCapture(bool on) => _invoke<void>('hideFromCapture', on);
+
+  @override
+  Future<void> guardTouches(bool on) => _invoke<void>('guardTouches', on);
+
   // На Android мелодию выбрать можно всегда; если телефон не ответил — показываем значения по умолчанию.
   @override
   Future<RingSettings> ringSettings() async => RingSettings.fromMap(await _invoke<Object?>('ringSettings'));
 
   @override
   Future<RingSettings> pickRingtone() async => RingSettings.fromMap(await _invoke<Object?>('pickRingtone'));
+
+  @override
+  Future<bool> pushAvailable() async => await _invoke<bool>('pushAvailable') ?? false;
+
+  @override
+  Future<void> pushStop() => _invoke<void>('pushStop');
 
   @override
   Future<PushInfo?> pushInfo() async => PushInfo.fromMap(await _invoke<Object?>('pushInfo'));

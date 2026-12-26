@@ -25,3 +25,24 @@ bool sdpAcceptsVideo(String sdp, {bool midCall = false}) {
   }
   return inVideo && accepted;
 }
+
+/// Предложение [sdp], в котором видео уже отклонено: порт 0, и из общего соединения (BUNDLE) оно вынуто. Саму видеочасть
+/// оставляем: частей в ответе должно быть столько же, сколько в предложении (RFC 3264, раздел 6). Пометку bundle-only
+/// убираем: с ней порт 0 означает не отказ, а «видео идёт в общем соединении» (RFC 8843, раздел 6).
+String sdpWithoutVideo(String sdp) {
+  final lines = <String>[];
+  final closed = <String>{};
+  var inVideo = false;
+  for (final line in sdp.split('\n')) {
+    if (line.startsWith('m=')) inVideo = line.startsWith('m=video ');
+    if (inVideo && line.trim() == 'a=bundle-only') continue;
+    if (inVideo && line.startsWith('a=mid:')) closed.add(line.substring('a=mid:'.length).trim());
+    lines.add(inVideo ? line.replaceFirst(RegExp(r'^m=video \S+'), 'm=video 0') : line);
+  }
+  final bundle = lines.indexWhere((line) => line.startsWith('a=group:BUNDLE '));
+  if (bundle >= 0 && closed.isNotEmpty) {
+    final end = lines[bundle].endsWith('\r') ? '\r' : '';
+    lines[bundle] = lines[bundle].trimRight().split(' ').where((mid) => !closed.contains(mid)).join(' ') + end;
+  }
+  return lines.join('\n');
+}

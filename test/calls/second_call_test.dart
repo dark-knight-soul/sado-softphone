@@ -181,7 +181,7 @@ void main() {
     await _ringSecond(tester, engine);
     expect(find.byKey(const Key('call.waiting')), findsOneWidget);
     expect(find.text('Второй звонок'), findsOneWidget);
-    expect(find.text('Склад'), findsOneWidget);
+    expect(find.text('1005 · Склад'), findsOneWidget);
     expect(find.byKey(const Key('call.waiting.accept')), findsOneWidget);
     expect(find.byKey(const Key('call.waiting.decline')), findsOneWidget);
     // Экран разговора не сменился на экран входящего, мелодии нет, вибрация — один короткий отклик.
@@ -276,7 +276,7 @@ void main() {
     final history = containerOf(tester).read(historyProvider);
     expect(history.single.kind, CallKind.missed);
     expect(history.single.name, 'Склад');
-    expect(_missedLog(keeper), ['missed: Пропущенный звонок | Склад']);
+    expect(_missedLog(keeper), ['missed: Пропущенный звонок | 1005 · Склад']);
   });
 
   testWidgets('удержанный положил трубку: строка «На удержании» уходит, текущий не меняется', (tester) async {
@@ -306,7 +306,7 @@ void main() {
     await _ringSecond(tester, engine, number: '1007', name: 'Охрана');
     expect(engine.busyRejected, 1);
     expect(find.text('Охрана'), findsNothing);
-    expect(find.text('Склад'), findsOneWidget);
+    expect(find.text('1005 · Склад'), findsOneWidget);
 
     // И когда идут два разговора.
     await _tap(tester, 'call.waiting.accept');
@@ -369,7 +369,7 @@ void main() {
     expect(history.single.kind, CallKind.missed);
     expect(history.single.number, '1005');
     // Как и у первого звонка при «Не беспокоить»: уведомление о пропущенном есть.
-    expect(_missedLog(keeper), ['missed: Пропущенный звонок | Склад']);
+    expect(_missedLog(keeper), ['missed: Пропущенный звонок | 1005 · Склад']);
   });
 
   // Длительность здесь не проверяем: таймер разговора считает по настоящим часам, а тест «перематывает» только свои.
@@ -620,9 +620,9 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
 
-    // На виду оба экрана, но название экрана для озвучки — одно, нового звонка.
+    // На виду оба экрана, но название экрана для озвучки — одно, нового звонка (имя — из контактов, а не присланное).
     final names = find.semantics.byPredicate((node) => node.getSemanticsData().flagsCollection.namesRoute);
-    expect([for (final node in names.evaluate()) node.label], ['Входящий звонок: Склад']);
+    expect([for (final node in names.evaluate()) node.label], ['Входящий звонок: Шерзод Рахимов']);
     // Гаснущий дорисовывает свой прежний звонок, а не новый.
     expect(find.byKey(ValueKey('answer.$first')), findsOneWidget);
     expect(find.byKey(ValueKey('answer.$second')), findsOneWidget);

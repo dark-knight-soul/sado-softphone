@@ -398,6 +398,21 @@ class _Tr extends S {
   @override
   String get micMuted => "Mikrofon kapalı";
   @override
+  String get badServer => 'Geçersiz sunucu adresi';
+  @override
+  String get unlockFirst => 'Önce telefonun kilidini açın';
+  @override
+  String get coveredByOtherApp => 'SADO’nun üzerinde başka bir uygulama var. Kapatıp yeniden dokunun';
+  @override
+  String get signOutContacts => 'Kişiler silinsin mi?';
+  @override
+  String get signOutContactsNote =>
+      'SADO’ya kaydettiğiniz kişiler bu telefonda kalır. Sonra giriş yapan kişi onları görür.';
+  @override
+  String get signOutErase => 'Sil ve çıkış yap';
+  @override
+  String get signOutKeep => 'Sakla ve çıkış yap';
+  @override
   String get signOutFailed => "Çıkış yapılamadı. Tekrar deneyin";
 
   @override

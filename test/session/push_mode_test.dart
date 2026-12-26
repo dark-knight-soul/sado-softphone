@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:sado/core/l10n/strings.dart';
 import 'package:sado/core/models/account.dart';
 import 'package:sado/core/models/push_info.dart';
+import 'package:sado/core/settings/settings_controller.dart';
 import 'package:sado/features/calls/state/call_notifications_bridge.dart';
 import 'package:sado/session/call_in_progress_provider.dart';
 import 'package:sado/session/push_info_controller.dart';
@@ -197,6 +198,35 @@ void main() {
     await tester.pump(_farewell);
     expect(engine.sleeps, 2);
     expect(_service(keeper), 'hide');
+  });
+
+  testWidgets('вышли из учётной записи, а push всё же пришёл: служба, которую поднял телефон, убирается', (
+    tester,
+  ) async {
+    final (_, keeper) = await _start(tester);
+    await containerOf(tester).read(sessionProvider.notifier).signOut();
+    await tester.pumpAndSettle();
+    keeper.log.clear();
+
+    keeper.onPushWake.emit(null);
+    await tester.pump(const Duration(seconds: 1));
+    expect(_service(keeper), '', reason: 'служба ещё запускается: остановить её сейчас — уронить приложение');
+    await tester.pump(const Duration(seconds: 2));
+    expect(_service(keeper), 'hide');
+  });
+
+  testWidgets('push разбудил спящее приложение: нужную службу не убираем', (tester) async {
+    final (_, keeper) = await _start(tester);
+    await _hide(tester);
+    await tester.pump(_afterLinger);
+    await tester.pump(_farewell);
+    keeper.log.clear();
+
+    keeper.onPushWake.emit(null);
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 3));
+    expect(_service(keeper), startsWith('standby'));
+    expect(keeper.log, isNot(contains('hide')));
   });
 
   testWidgets('звонок после push держит приложение на связи; после разговора оно снова засыпает', (tester) async {
@@ -390,6 +420,7 @@ void main() {
     await Scrollable.ensureVisible(tester.element(toggle), alignment: 0.5);
     await tester.pumpAndSettle();
     expect(find.text('Будить по звонку (пробный режим)'), findsOneWidget);
+    expect(keeper.pushQuestions, 0, reason: 'режим не выбран — телефон у Google не регистрируем');
 
     await tester.tap(find.descendant(of: toggle, matching: find.text('Включено')));
     await tester.pumpAndSettle();
@@ -401,6 +432,27 @@ void main() {
     // Обычная регистрация без сведений о push — знак для АТС, что будить этот телефон больше не надо.
     expect(engine.connectedWith, [null, _info, null]);
     expect(engine.link.value.isOnline, isTrue);
+    expect(keeper.pushStops, 1, reason: 'адрес отозван и у Google');
+
+    // Включили снова — адрес спрашиваем заново.
+    final asked = keeper.pushQuestions;
+    await tester.tap(find.descendant(of: toggle, matching: find.text('Включено')));
+    await tester.pumpAndSettle();
+    expect(keeper.pushQuestions, asked + 1);
+    expect(engine.connectedWith, [null, _info, null, _info]);
+  });
+
+  testWidgets('«Звонки в фоне» выключены — адрес для push отозван и больше не запрашивается', (tester) async {
+    final (engine, keeper) = await _start(tester);
+    expect(engine.connectedWith.last, _info);
+    final asked = keeper.pushQuestions;
+    containerOf(tester).read(settingsProvider.notifier).setBackgroundLink(false);
+    await tester.pumpAndSettle();
+    expect(keeper.pushStops, 1);
+    keeper.onPushTokenChanged.emit(null);
+    await tester.pumpAndSettle();
+    expect(keeper.pushQuestions, asked);
+    expect(containerOf(tester).read(settingsProvider).pushWake, isTrue, reason: 'сам выбор режима остаётся');
   });
 
   testWidgets('строка режима в настройках помещается на маленьком телефоне на каждом языке', (tester) async {

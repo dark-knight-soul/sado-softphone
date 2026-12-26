@@ -186,6 +186,6 @@ void main() {
     // В истории два звонка: пропущенный (записан сразу, как был отклонён) и сам разговор.
     expect(container.read(historyProvider).map((e) => e.kind).toSet(), {CallKind.missed, CallKind.outgoing});
     expect(container.read(historyProvider), hasLength(2));
-    expect(_missed(app.keeper), ['missed: Пропущенный звонок | Склад']);
+    expect(_missed(app.keeper), ['missed: Пропущенный звонок | 1005 · Склад']);
   });
 }

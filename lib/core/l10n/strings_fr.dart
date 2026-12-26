@@ -402,6 +402,21 @@ class _Fr extends S {
   @override
   String get micMuted => "Micro coupé";
   @override
+  String get badServer => 'Adresse du serveur incorrecte';
+  @override
+  String get unlockFirst => 'Déverrouillez d’abord le téléphone';
+  @override
+  String get coveredByOtherApp => 'Une autre application recouvre SADO. Fermez-la et appuyez à nouveau';
+  @override
+  String get signOutContacts => 'Supprimer les contacts ?';
+  @override
+  String get signOutContactsNote =>
+      'Les contacts enregistrés dans SADO resteront sur ce téléphone. La prochaine personne connectée les verra.';
+  @override
+  String get signOutErase => 'Supprimer et se déconnecter';
+  @override
+  String get signOutKeep => 'Conserver et se déconnecter';
+  @override
   String get signOutFailed => "Déconnexion impossible. Réessayez";
 
   @override

@@ -6,9 +6,12 @@ import 'app_version.dart';
 /// Откуда берём сведения о последнем выпуске.
 const latestReleaseApi = 'https://api.github.com/repos/dark-knight-soul/sado-softphone/releases/latest';
 
-/// Открывать разрешено только страницы нашего репозитория: ответ сервера — чужие данные,
-/// и подменённая ссылка не должна увести человека на посторонний сайт.
-const releasePagePrefix = 'https://github.com/dark-knight-soul/sado-softphone/';
+/// Страница выпуска: сюда приписывается его метка («v1.8.0»). Ссылку из ответа сервера не берём вовсе: это чужие
+/// данные, и подменённая увела бы человека на посторонний сайт. То же ещё раз сверяет телефон (CallServiceRules.mayOpen).
+const releasePagePrefix = 'https://github.com/dark-knight-soul/sado-softphone/releases/tag/';
+
+/// Метка выпуска: номер версии и, может быть, добавка («-beta.1»). Ни «/», ни «%» в ней быть не может.
+final _tag = RegExp(r'^v?[0-9][0-9A-Za-z.+-]{0,40}$');
 
 /// Итог проверки обновлений.
 sealed class UpdateResult {
@@ -81,12 +84,11 @@ UpdateResult readLatestRelease(int status, String body, {String current = appVer
     final json = jsonDecode(body);
     if (json is! Map) return const UpdateFailed();
     final tag = json['tag_name'];
-    final url = json['html_url'];
-    if (tag is! String || url is! String || !url.startsWith(releasePagePrefix)) return const UpdateFailed();
+    if (tag is! String || !_tag.hasMatch(tag)) return const UpdateFailed();
     final version = tag.startsWith('v') ? tag.substring(1) : tag;
     final order = compareVersions(version, current);
     if (order == null) return const UpdateFailed();
-    return order > 0 ? UpdateAvailable(version, url) : const UpToDate();
+    return order > 0 ? UpdateAvailable(version, '$releasePagePrefix$tag') : const UpToDate();
   } on FormatException catch (e, stack) {
     diagnosticsLog.error('readLatestRelease', e, stack: stack, text: 'ответ GitHub не разобрался');
     return const UpdateFailed();

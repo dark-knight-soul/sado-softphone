@@ -82,6 +82,9 @@ const _sessionForScreens = <String, String>{
 const _platformForScreens = <String, String>{
   'platform/phone_settings_provider.dart': 'разрешения, мелодия и значок — строки экрана настроек',
   'platform/phone_settings.dart': 'договор настроек телефона: что ответил телефон про мелодию (RingSettings)',
+  'platform/phone_window_provider.dart':
+      'окно приложения: разблокировать телефон перед переводом (экран звонка), не показывать открытый пароль '
+      'на снимках экрана (экран входа)',
   'platform/phone_links_provider.dart':
       'сканер QR-кода (экран входа), страница выпуска в браузере («О приложении»), входящие ссылки '
       '(app/links_bridge.dart)',
@@ -198,6 +201,9 @@ const _onlyImportedBy = <String, Map<String, String>>{
     'session/push_sleep_controller.dart':
         'push «проснись» — событие самого телефона, а не учётной записи; в демонстрации режим не действует '
         '(activePushInfoProvider — null), и сон этого события не ждёт',
+    'features/calls/state/call_notifications_bridge.dart':
+        'push «проснись» — событие самого телефона: службу он поднимает, кто бы ни вошёл, и убрать лишнюю нужно '
+        'и без учётной записи, и в демонстрации',
   },
   'platform/demo_call_service.dart': {
     'session/account_phone.dart': 'служба звонка демонстрации подставляется только здесь',

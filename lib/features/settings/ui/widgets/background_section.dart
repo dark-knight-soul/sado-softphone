@@ -42,7 +42,7 @@ class BackgroundSection extends ConsumerWidget {
         ),
         SettingNote(s.backgroundNote),
         // «Будить по звонку» — только когда звонки в фоне включены и на телефоне есть push.
-        if (background && ref.watch(pushInfoProvider) != null) ...[
+        if (background && (ref.watch(pushAvailableProvider).value ?? false)) ...[
           SectionLabel(s.pushWake),
           SettingSwitch(
             key: const Key('settings.pushWake'),

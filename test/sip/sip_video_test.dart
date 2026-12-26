@@ -56,10 +56,6 @@ void main() {
       await tester.pump();
       final camera = rig.camera.opened.single;
       final call = rig.helper.outgoing()..peerConnection = FakePeerConnection(remoteSdp: sdpWithoutVideo);
-      // Библиотека сообщает и о нашем потоке — его видеодорожку тоже нужно остановить.
-      final local = FakeMediaStream('local');
-      rig.helper.callEvent(call, sip.CallStateEnum.STREAM, originator: sip.Originator.local, stream: local);
-
       rig.helper.confirm(call);
       await tester.pump();
       expect(rig.call?.phase, CallPhase.active);
@@ -67,7 +63,6 @@ void main() {
       expect(rig.call?.camera, isFalse);
       expect(rig.call?.route, AudioKind.earpiece, reason: 'обычный разговор остаётся «в ухо»');
       expect(camera.camera!.stopped, isTrue);
-      expect(local.camera!.stopped, isTrue);
     });
 
     engineTest('ответ другой стороны прочитать не удалось — считаем, что видео нет', (tester, rig) async {
@@ -657,153 +652,6 @@ void main() {
       rig.engine.setCamera(true);
       expect(track.enabled, isTrue);
       expect(rig.call?.camera, isTrue);
-    });
-  });
-
-  // На любое повторное согласование от АТС (re-INVITE или UPDATE), в описании которого есть видеочасть, библиотека
-  // сама открывает камеру и дописывает её в наш поток (rtc_session.dart, _processInDialogSdpOffer()). Отказать ей
-  // (488) мы не можем и не хотим — АТС оборвала бы разговор; убираем такую камеру сами.
-  group('камера, которую открыла библиотека', () {
-    engineTest('обычный разговор, re-INVITE с видео — камеру гасим и закрываем ещё до ответа АТС', (tester, rig) async {
-      await rig.online();
-      final call = await rig.talkOut(tester);
-      final mic = rig.helper.localStream(call);
-      await tester.pump();
-
-      int? videoAtAccept;
-      final track = rig.helper.reofferWithVideo(
-        call,
-        announce: false,
-        event: sip.ReInvite(
-          accept: (_) async {
-            videoAtAccept = mic.getVideoTracks().length;
-            return true;
-          },
-        ),
-      );
-      await tester.pump();
-      expect(videoAtAccept, 0, reason: 'камеру убрали раньше, чем ответили АТС «да»');
-      expect(track.enabled, isFalse);
-      expect(track.stopped, isTrue, reason: 'камера погашена');
-      expect(mic.getVideoTracks(), isEmpty);
-      expect(mic.audio.enabled, isTrue, reason: 'звук не тронут');
-      expect(rig.call?.video, isFalse);
-      expect(rig.call?.camera, isFalse);
-      expect(rig.camera.opened, isEmpty);
-
-      // Из потока дорожку вынули, поэтому библиотека её больше не включит.
-      rig.engine.setHeld(true);
-      rig.engine.setHeld(false);
-      expect(track.enabled, isFalse);
-    });
-
-    engineTest('UPDATE с видео (события о согласовании нет) — убираем по событию о потоке', (tester, rig) async {
-      await rig.online();
-      final call = await rig.talkOut(tester);
-      final mic = rig.helper.localStream(call);
-      await tester.pump();
-
-      final track = rig.helper.reofferWithVideo(call, update: true);
-      expect(track.enabled, isFalse);
-      expect(track.stopped, isTrue);
-      expect(mic.getVideoTracks(), isEmpty);
-      expect(mic.audio.enabled, isTrue);
-    });
-
-    engineTest('видеозвонок, принятый звуком, — то же самое', (tester, rig) async {
-      await rig.online();
-      final call = rig.helper.incoming('1001', video: true);
-      rig.engine.accept();
-      rig.helper.confirm(call);
-      final mic = rig.helper.localStream(call);
-      await tester.pump();
-      expect(rig.call?.video, isFalse);
-
-      final track = rig.helper.reofferWithVideo(call);
-      await tester.pump();
-      expect(track.stopped, isTrue);
-      expect(mic.getVideoTracks(), isEmpty);
-      expect(rig.call?.video, isFalse);
-    });
-
-    engineTest('наш видеовызов, где видео не приняли, — то же самое', (tester, rig) async {
-      await rig.online();
-      rig.engine.dial('1002', video: true);
-      await tester.pump();
-      final camera = rig.camera.opened.single;
-      final connection = FakePeerConnection(remoteSdp: sdpWithoutVideo);
-      final call = rig.helper.outgoing()..peerConnection = connection;
-      rig.helper.localStream(call, camera);
-      rig.helper.confirm(call);
-      await tester.pump();
-      expect(rig.call?.video, isFalse);
-      expect(camera.camera!.stopped, isTrue);
-
-      connection.remoteSdp = sdpWithVideo;
-      final track = rig.helper.reofferWithVideo(call);
-      await tester.pump();
-      expect(track.stopped, isTrue);
-      expect(camera.getVideoTracks(), [camera.camera], reason: 'своя (уже погашенная) дорожка на месте');
-      expect(rig.call?.video, isFalse);
-    });
-
-    engineTest('видеозвонок: собеседник удержал нас с видео — вторая камера убрана, своя цела', (tester, rig) async {
-      await rig.online();
-      rig.engine.dial('1002', video: true);
-      await tester.pump();
-      final camera = rig.camera.opened.single;
-      final connection = FakePeerConnection(remoteSdp: sdpWithVideo);
-      final call = rig.helper.outgoing()..peerConnection = connection;
-      rig.helper.localStream(call, camera);
-      rig.helper.confirm(call);
-      await tester.pump();
-
-      connection.remoteSdp = sdpVideoOnHold;
-      final second = rig.helper.reofferWithVideo(call, hold: true);
-      await tester.pump();
-      expect(second.stopped, isTrue);
-      expect(camera.getVideoTracks(), [camera.camera]);
-      expect(camera.camera!.stopped, isFalse, reason: 'своя камера нужна после удержания');
-      expect(rig.call?.video, isTrue);
-      expect(rig.call?.camera, isTrue);
-
-      // Собеседник снял удержание — своя камера снова идёт.
-      connection.remoteSdp = sdpWithVideo;
-      call.session.remoteHold(false);
-      rig.helper.reinvite(sip.ReInvite(accept: (_) async => true));
-      await tester.pump();
-      expect(camera.camera!.enabled, isTrue);
-      expect(second.enabled, isFalse);
-      expect(rig.call?.camera, isTrue);
-    });
-
-    engineTest('видеозвонок с выключенной камерой: после удержания собеседником она по-прежнему выключена', (
-      tester,
-      rig,
-    ) async {
-      await rig.online();
-      rig.engine.dial('1002', video: true);
-      await tester.pump();
-      final camera = rig.camera.opened.single;
-      final connection = FakePeerConnection(remoteSdp: sdpWithVideo);
-      final call = rig.helper.outgoing()..peerConnection = connection;
-      rig.helper.localStream(call, camera);
-      rig.helper.confirm(call);
-      await tester.pump();
-      rig.engine.setCamera(false);
-
-      connection.remoteSdp = sdpVideoOnHold;
-      final second = rig.helper.reofferWithVideo(call, hold: true);
-      await tester.pump();
-      connection.remoteSdp = sdpWithVideo;
-      call.session.remoteHold(false);
-      rig.helper.reinvite(sip.ReInvite(accept: (_) async => true));
-      await tester.pump();
-
-      expect(second.stopped, isTrue);
-      expect(camera.camera!.enabled, isFalse);
-      expect(rig.call?.video, isTrue);
-      expect(rig.call?.camera, isFalse);
     });
   });
 

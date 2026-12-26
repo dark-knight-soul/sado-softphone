@@ -47,10 +47,15 @@ List<HistoryListItem> historyListOf(
   List<HistoryEntry> entries, {
   required DateTime today,
   required bool byDay,
-  required String? Function(String number) nameOf,
+  required String? Function(String number, {bool dialed}) nameOf,
 }) {
-  HistoryEntryItem row(HistoryEntry e, DayLabel day, {required bool first, required bool last}) =>
-      HistoryEntryItem(e, name: e.name ?? nameOf(e.number), day: day, first: first, last: last);
+  HistoryEntryItem row(HistoryEntry e, DayLabel day, {required bool first, required bool last}) => HistoryEntryItem(
+    e,
+    name: e.name ?? nameOf(e.number, dialed: e.kind == CallKind.outgoing),
+    day: day,
+    first: first,
+    last: last,
+  );
 
   if (!byDay) {
     return [

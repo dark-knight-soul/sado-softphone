@@ -39,6 +39,27 @@ Future<(DemoEngine, RecordingKeeper)> _start(
   return (engine, app.keeper);
 }
 
+/// Имитация, которая записывает, о чём её просили при ответе.
+class _CameraEngine extends DemoEngine {
+  final asked = <String>[];
+
+  void ringVideo() => ring(
+    CallInfo(phase: CallPhase.incoming, number: '1004', incoming: true, secure: true, video: true, id: nextCallId()),
+  );
+
+  @override
+  void setCamera(bool on) {
+    asked.add('камера $on');
+    super.setCamera(on);
+  }
+
+  @override
+  void accept() {
+    asked.add('ответ');
+    super.accept();
+  }
+}
+
 Future<void> _settle(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 300));
@@ -152,6 +173,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(engine.call.value, isNull);
     expect(keeper.system.last, 'end $id local');
+  });
+
+  testWidgets('кнопка гарнитуры отвечает на видеозвонок с выключенной камерой', (tester) async {
+    final engine = _CameraEngine();
+    final app = await pumpApp(tester, saved: _on, savedPassword: 'secret', engine: (_) => engine);
+    engine.ringVideo();
+    await _settle(tester);
+    app.keeper.onSystemCall.emit((id: engine.call.value!.id, action: SystemCallAction.answer));
+    await _settle(tester);
+    expect(engine.asked, ['камера false', 'ответ']);
+    engine.hangUp();
+    await tester.pumpAndSettle();
+
+    engine.asked.clear();
+    engine.simulateIncoming(number: '1005');
+    await _settle(tester);
+    app.keeper.onSystemCall.emit((id: engine.call.value!.id, action: SystemCallAction.answer));
+    await _settle(tester);
+    expect(engine.asked, ['ответ'], reason: 'в обычном звонке камеры нет');
+    engine.hangUp();
+    await tester.pumpAndSettle();
   });
 
   testWidgets('команда для чужого или уже законченного звонка ничего не ломает', (tester) async {

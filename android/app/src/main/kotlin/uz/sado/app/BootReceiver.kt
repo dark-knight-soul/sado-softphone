@@ -17,7 +17,7 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
             "android.intent.action.QUICKBOOT_POWERON" ->
-                CallService.start(context, CallService.MODE_STANDBY, title = "SADO", text = "")
+                CallService.wakeAfterBoot(context)
         }
     }
 }

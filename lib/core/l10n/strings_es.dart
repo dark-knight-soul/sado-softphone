@@ -402,6 +402,21 @@ class _Es extends S {
   @override
   String get micMuted => "Micrófono silenciado";
   @override
+  String get badServer => 'Dirección del servidor no válida';
+  @override
+  String get unlockFirst => 'Primero desbloquea el teléfono';
+  @override
+  String get coveredByOtherApp => 'Otra aplicación cubre SADO. Ciérrala y vuelve a tocar';
+  @override
+  String get signOutContacts => '¿Eliminar los contactos?';
+  @override
+  String get signOutContactsNote =>
+      'Los contactos que guardaste en SADO seguirán en este teléfono. Los verá quien inicie sesión después.';
+  @override
+  String get signOutErase => 'Eliminar y salir';
+  @override
+  String get signOutKeep => 'Conservar y salir';
+  @override
   String get signOutFailed => "No se pudo cerrar sesión. Inténtalo de nuevo";
 
   @override

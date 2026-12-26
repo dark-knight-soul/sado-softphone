@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../../../core/utils/server_address.dart';
 import '../../../sip/dial_target.dart';
 
 /// Ссылка настройки: администратор выдаёт её человеку (обычно QR-кодом), и SADO открывается
@@ -38,14 +39,8 @@ const _maxServer = 200;
 const _maxNumber = 32;
 const _maxPassword = 128;
 
-/// Пробелы и управляющие знаки в адресе сервера.
-final _badServerChars = RegExp(r'[\s\x00-\x1F\x7F]');
-
 /// Управляющие знаки в пароле (пробел в пароле допустим).
 final _controlChars = RegExp(r'[\x00-\x1F\x7F]');
-
-/// Начало «схема:» — но не «имя:порт» (после двоеточия сразу цифра).
-final _schemePrefix = RegExp(r'^[A-Za-z][A-Za-z0-9+.-]*:(?![0-9])');
 
 /// Разбирает и проверяет ссылку настройки. Всё, что не подходит, — null: такую ссылку просто не замечаем.
 /// Функция чистая, без побочных действий, чтобы её можно было проверить тестами.
@@ -96,22 +91,5 @@ SetupLink? parseSetupLink(String raw) {
   return SetupLink(server: server, number: number, password: password);
 }
 
-/// Адрес сервера: имя (с портом и путём) или полный ws:// / wss://. Иначе — null.
-String? _cleanServer(String? raw) {
-  if (raw == null) return null;
-  var server = raw.trim();
-  if (server.isEmpty || server.length > _maxServer || _badServerChars.hasMatch(server)) return null;
-  final lower = server.toLowerCase();
-  for (final scheme in const ['wss://', 'ws://']) {
-    if (lower.startsWith(scheme)) {
-      // Схему пишем строчными: дальше адрес сравнивается с «wss://» буквально (см. account.dart).
-      final rest = server.substring(scheme.length);
-      if (rest.isEmpty || rest.startsWith('/')) return null;
-      return '$scheme$rest';
-    }
-  }
-  // Любая другая схема (http:, javascript:, file: …) — не адрес АТС.
-  if (server.contains('://') || _schemePrefix.hasMatch(server)) return null;
-  if (server.startsWith('/')) return null;
-  return server;
-}
+/// Адрес сервера из ссылки. Чужой текст проверяем так же строго, как набранный руками (см. [cleanServerAddress]).
+String? _cleanServer(String? raw) => raw == null || raw.trim().length > _maxServer ? null : cleanServerAddress(raw);

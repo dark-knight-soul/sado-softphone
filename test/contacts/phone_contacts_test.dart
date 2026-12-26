@@ -258,7 +258,7 @@ void main() {
     final nameOf = container.read(contactNamesProvider).nameOf;
 
     expect(nameOf('+998901234567'), 'Зафар Телефонов');
-    expect(nameOf('+998 90 123-45-67'), 'Зафар Телефонов');
+    expect(nameOf('+998 90 123-45-67', dialed: true), 'Зафар Телефонов');
     // Без плюса это другой номер.
     expect(nameOf('998901234567'), isNull);
     expect(nameOf('1234'), isNull);

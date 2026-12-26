@@ -82,4 +82,29 @@ void main() {
     engine.dial('1002');
     expect(engine.call.value!.video, isFalse, reason: 'обычный вызов — без видео');
   });
+
+  group('sdpWithoutVideo', () {
+    String offer(String group, String video) =>
+        'v=0\r\na=group:BUNDLE $group\r\nm=audio 5000 RTP/SAVPF 111\r\na=mid:0\r\n'
+        'm=video $video RTP/SAVPF 96\r\na=mid:1\r\na=sendrecv\r\n';
+
+    test('видео закрыто портом 0 и вынуто из общего соединения, остальное не тронуто', () {
+      expect(sdpWithoutVideo(offer('0 1', '5000')), offer('0', '0'));
+    });
+
+    test('пометка bundle-only убрана: с ней порт 0 означал бы не отказ, а «видео в общем соединении»', () {
+      final asked = offer('0 1', '0').replaceFirst('a=mid:1\r\n', 'a=mid:1\r\na=bundle-only\r\n');
+      expect(sdpWithoutVideo(asked), offer('0', '0'));
+    });
+
+    test('порт с числом портов тоже закрывается', () {
+      expect(sdpWithoutVideo(offer('0 1', '5000/2')), offer('0', '0'));
+    });
+
+    test('видео нет или оно уже отклонено — описание прежнее', () {
+      const audio = 'v=0\r\na=group:BUNDLE 0 1\r\nm=audio 5000 RTP/SAVPF 111\r\na=mid:0\r\n';
+      expect(sdpWithoutVideo(audio), audio);
+      expect(sdpWithoutVideo(offer('0', '0')), offer('0', '0'));
+    });
+  });
 }

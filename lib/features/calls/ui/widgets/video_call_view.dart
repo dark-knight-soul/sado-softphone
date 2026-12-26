@@ -6,7 +6,9 @@ import '../../../../core/theme/sado_icons.dart';
 import '../../../../core/theme/sado_style.dart';
 import '../../../../core/widgets/round_icon_button.dart';
 import '../../../../sip/models/call_info.dart';
+import '../../../contacts/state/contact_names.dart';
 import '../../state/call_controller.dart';
+import '../../state/caller_title.dart';
 import '../../state/video_picture.dart';
 import '../audio_output_sheet.dart';
 import 'call_elapsed.dart';
@@ -82,13 +84,13 @@ class VideoCallView extends ConsumerWidget {
 }
 
 /// Имя собеседника и время разговора вверху, на затемнении.
-class _VideoTitle extends StatelessWidget {
+class _VideoTitle extends ConsumerWidget {
   const _VideoTitle({required this.call});
 
   final CallInfo call;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final s = S.of(context);
     const white = Color(0xFFFFFFFF);
     return DecoratedBox(
@@ -105,7 +107,7 @@ class _VideoTitle extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             Text(
-              s.caller(call.name, call.number),
+              callerTitle(ref.watch(contactNamesProvider), s, call),
               key: const Key('call.video.name'),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

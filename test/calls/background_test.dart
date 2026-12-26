@@ -66,7 +66,7 @@ void main() {
     final app = await pumpApp(tester, saved: realAccount, savedPassword: 'secret');
 
     await ringIn(tester);
-    expect(app.keeper.log.contains('ring: Азиз Каримов | Входящий звонок | Принять | Отклонить'), isTrue);
+    expect(app.keeper.log.contains('ring: 1002 · Азиз Каримов | Входящий звонок | Принять | Отклонить'), isTrue);
     // При входящем экран у уха не гасим — на него нужно смотреть.
     expect(app.keeper.log.contains('proximity: true'), isFalse);
     expect(app.keeper.log.last, 'lock: true');
@@ -75,7 +75,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.byKey(const Key('call.hangup')), findsOneWidget);
-    expect(app.keeper.log.contains('show: Азиз Каримов | Идёт разговор | Завершить'), isTrue);
+    expect(app.keeper.log.contains('show: 1002 · Азиз Каримов | Идёт разговор | Завершить'), isTrue);
 
     await tester.tap(find.byKey(const Key('call.hangup')));
     await tester.pumpAndSettle();
@@ -88,12 +88,12 @@ void main() {
     final app = await pumpApp(tester, saved: realAccount, savedPassword: 'secret');
     await ringIn(tester);
     expect(app.keeper.log.last, isNot(startsWith('ring:')), reason: 'после уведомления — ещё «поверх блокировки»');
-    expect(app.keeper.log, contains('ring: Азиз Каримов | Входящий звонок | Принять | Отклонить'));
+    expect(app.keeper.log, contains('ring: 1002 · Азиз Каримов | Входящий звонок | Принять | Отклонить'));
 
     containerOf(tester).read(settingsProvider.notifier).setLang('en');
     await tester.pump();
     final en = S.byCode('en');
-    expect(app.keeper.log.last, 'ring: Азиз Каримов | ${en.incomingCall} | ${en.accept} | ${en.decline}');
+    expect(app.keeper.log.last, 'ring: 1002 · Азиз Каримов | ${en.incomingCall} | ${en.accept} | ${en.decline}');
   });
 
   testWidgets('язык не выбран, в телефоне его сменили — уведомление переходит на новый язык', (tester) async {
@@ -115,7 +115,7 @@ void main() {
     tester.platformDispatcher.localesTestValue = const [Locale('uz')];
     await tester.pump();
     final uz = S.byCode('uz');
-    expect(app.keeper.log, contains('ring: Азиз Каримов | ${uz.incomingCall} | ${uz.accept} | ${uz.decline}'));
+    expect(app.keeper.log, contains('ring: 1002 · Азиз Каримов | ${uz.incomingCall} | ${uz.accept} | ${uz.decline}'));
   });
 
   testWidgets('в фоне: настройку можно выключить — служба останавливается; ограничение батареи снимается кнопкой', (
@@ -174,7 +174,8 @@ void main() {
     await container.read(sessionProvider.notifier).signOut();
     await tester.pumpAndSettle();
     expect(app.keeper.log.contains('hide'), isTrue);
-    expect(app.keeper.log.last, 'lock: false');
+    // При выходе убирается ещё и уведомление о пропущенных (clearMissed) — порядок с ним не важен.
+    expect(app.keeper.log.lastWhere((e) => e != 'clearMissed'), 'lock: false');
     expect(find.byKey(const Key('login.submit')), findsOneWidget);
   });
 }

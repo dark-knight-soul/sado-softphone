@@ -10,11 +10,14 @@ import '../../../session/account_phone.dart';
 import '../../../session/engine_provider.dart';
 import '../../../session/session_controller.dart';
 import '../../../sip/models/call_info.dart';
+import '../../contacts/state/contact_names.dart';
 import '../../history/state/history_controller.dart';
+import 'caller_title.dart';
 import 'declined_calls_controller.dart';
 import 'dnd_rejected_controller.dart';
 import 'live_calls.dart';
 import 'live_calls_controller.dart';
+import 'missed_calls_controller.dart';
 
 /// Что нужно помнить о звонке, чтобы после его конца записать строку в историю.
 class _Tracked {
@@ -42,9 +45,6 @@ class _CallLogBridge {
 
   // Каждый живой звонок (текущий и второй) по его номеру CallInfo.id — у каждого своя строка в истории.
   final _tracked = <int, _Tracked>{};
-
-  // Кто звонил и не дозвонился с тех пор, как человек последний раз видел окно приложения (новые — в конце).
-  final _missed = <String>[];
 
   /// Пришёл новый снимок живых звонков: запоминаем новые звонки и когда на них ответили,
   /// а тех, кого в снимке больше нет, записываем в историю.
@@ -82,24 +82,22 @@ class _CallLogBridge {
     if (missed && !declined) _notifyMissed(first);
   }
 
-  /// Уведомление о пропущенном в шторке: одно на все звонки, в нём число и до трёх последних звонивших.
-  /// Показывает его телефон, и только когда окна приложения нет на экране (см. MissedCalls.kt).
+  /// Отметка на вкладке истории и уведомление в шторке: одно на все звонки, в нём число и до трёх последних звонивших.
+  /// Уведомление телефон показывает, только когда человек не видит окно приложения (см. MissedCalls.kt).
   void _notifyMissed(CallInfo call) {
     // Никто не вошёл (звонок закончился вместе с выходом из учётной записи) — уведомлять некого.
-    if (_ref.read(sessionProvider) == null) return;
+    if (_ref.read(sessionProvider) == null || !_phone.tellsMissed) return;
     final s = currentStrings(_ref);
-    _missed.add(s.caller(call.name, call.number));
-    final recent = _missed.reversed.take(3).toList();
+    _ref.read(missedCallsProvider.notifier).add(callerTitle(_ref.read(contactNamesProvider), s, call));
+    final missed = _ref.read(missedCallsProvider);
+    final recent = missed.reversed.take(3).toList();
     unawaited(
       _phone.missed(
-        title: _missed.length == 1 ? s.missedCallTitle : s.missedCallsTitle(_missed.length),
-        text: _missed.length == 1 ? _missed.single : recent.join(', '),
+        title: missed.length == 1 ? s.missedCallTitle : s.missedCallsTitle(missed.length),
+        text: recent.join(', '),
       ),
     );
   }
-
-  /// Окно приложения показано (или телефон отказался показывать уведомление): счёт пропущенных начинается заново.
-  void resetMissed() => _missed.clear();
 }
 
 /// Достаточно один раз прочитать этот провайдер — дальше он работает сам.
@@ -109,7 +107,6 @@ final callLogProvider = Provider<void>((ref) {
   ref.watch(engineProvider);
   final phone = ref.watch(sessionProvider.select(ref.watch(callServiceForProvider)));
   final log = _CallLogBridge(ref, phone);
-  ref.onDispose(phone.onMissedSeen.listen((_) => log.resetMissed()));
   ref.listen(dndRejectedProvider, (_, call) {
     if (call != null) log.rejectedUnseen(call);
   });

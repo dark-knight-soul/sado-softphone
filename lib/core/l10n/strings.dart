@@ -387,6 +387,21 @@ abstract class S {
   String get micOn;
   String get micMuted;
 
+  /// Поле «Сервер» заполнено, но это не адрес АТС.
+  String get badServer;
+
+  /// Перевести или соединить звонок с заблокированного экрана нельзя.
+  String get unlockFirst;
+
+  /// Касание не принято: поверх SADO чужое окно.
+  String get coveredByOtherApp;
+
+  /// Вопрос при выходе: удалить ли свои контакты с телефона.
+  String get signOutContacts;
+  String get signOutContactsNote;
+  String get signOutErase;
+  String get signOutKeep;
+
   /// Выход из учётной записи не удался (например, телефон не дал стереть сохранённый пароль).
   String get signOutFailed;
 

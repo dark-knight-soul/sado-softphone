@@ -8,6 +8,7 @@ import 'package:sip_ua/sip_ua.dart' as sip;
 import '../../core/diagnostics/diagnostics_log.dart';
 import '../../core/models/account.dart';
 import '../../core/models/push_info.dart';
+import '../../core/utils/quiet_console.dart';
 import '../call_engine.dart';
 import '../models/link_status.dart';
 
@@ -23,6 +24,7 @@ class SipConnection {
   SipConnection({
     required this.status,
     required this.onCallState,
+    required this.onLateCall,
     required this.onNotify,
     required this.onReinvite,
     required this.onLinkUp,
@@ -43,6 +45,10 @@ class SipConnection {
 
   /// Событие звонка от sip_ua.
   final void Function(sip.Call call, sip.CallState state) onCallState;
+
+  /// Библиотека создала звонок, когда подключение уже остановлено: на экране ему не бывать, но микрофон она для него
+  /// откроет. Приходит и после [dispose].
+  final void Function(sip.Call call) onLateCall;
 
   /// Уведомление АТС (например, о статусе номера).
   final void Function(sip.Notify ntf) onNotify;
@@ -74,10 +80,11 @@ class SipConnection {
   //  1) встроенный печатает каждое SIP-сообщение — оставляем только предупреждения;
   //  2) встроенный при первом обращении разбирает стек вызовов и падает на путях Windows
   //     («C:/…» — двоеточие после буквы диска), из-за чего подключение срывалось.
-  // В собранном приложении журнал молчит вовсе (так устроен пакет logger).
+  // В собранном приложении этот журнал молчит (так устроен пакет logger). Мимо него библиотека печатает и сама
+  // (grammar.dart: непонятный ответ АТС целиком) — это глушит withQuietConsole в main.dart.
   // Для разбора неполадок на телефоне: сборка с --dart-define=SADO_SIP_LOG=true печатает подробный
   // журнал SIP в logcat и в собранном приложении. В обычных сборках этого нет.
-  static const _verbose = bool.fromEnvironment('SADO_SIP_LOG');
+  static const _verbose = verboseSipLog;
   static sip.SIPUAHelper _defaultHelper() => sip.SIPUAHelper(
     customLogger: Logger(
       level: _verbose ? Level.debug : Level.warning,
@@ -467,7 +474,11 @@ class _Link implements sip.SipUaHelperListener {
 
   @override
   void callStateChanged(sip.Call call, sip.CallState state) {
-    if (live) _owner.onCallState(call, state);
+    if (live) {
+      _owner.onCallState(call, state);
+    } else if (state.state == sip.CallStateEnum.CALL_INITIATION) {
+      _owner.onLateCall(call);
+    }
   }
 
   // Текстовые сообщения SIP приложению не нужны.

@@ -5,6 +5,7 @@ import '../../../core/l10n/strings.dart';
 import '../../../core/theme/sado_icons.dart';
 import '../../../core/theme/sado_style.dart';
 import '../../../core/widgets/call_button.dart';
+import '../../../platform/phone_window_provider.dart';
 import '../../../sip/models/call_info.dart';
 import '../state/call_controller.dart';
 import '../state/other_call_controller.dart';
@@ -54,8 +55,39 @@ class _CallScreenState extends ConsumerState<CallScreen> {
   /// Раскрыт ли второй ряд кнопок под «Ещё» (раскладка «Материала»).
   bool _more = false;
 
+  /// Ждём, пока человек разблокирует телефон: второе нажатие «Перевести» второго окна не открывает.
+  bool _unlocking = false;
+
+  /// Телефон разблокирован (или его только что разблокировали), а разговор всё ещё идёт.
+  Future<bool> _unlocked() async {
+    if (_unlocking) return false;
+    _unlocking = true;
+    final id = _shown?.id;
+    try {
+      if (!await ref.read(phoneWindowProvider).unlock()) {
+        // Отказались или телефон спросить не умеет (Android 7) — говорим, почему кнопка ничего не сделала.
+        if (mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(SnackBar(content: Text(S.of(context).unlockFirst)));
+        }
+        return false;
+      }
+    } finally {
+      _unlocking = false;
+    }
+    if (!mounted) return false;
+    final call = ref.read(callProvider);
+    return call != null && call.id == id && call.phase == CallPhase.active;
+  }
+
   /// Окно «Перевести звонок»: номер набирается клавишами приложения, а не клавиатурой телефона.
+  ///
+  /// Экран разговора виден и поверх блокировки, поэтому перевод просит разблокировать телефон: иначе любой, у кого
+  /// он в руках, отправил бы звонок на платный номер за счёт хозяина. Проверяем дважды: пока окно открыто, телефон
+  /// мог заблокироваться снова.
   Future<void> _transfer() async {
+    if (!await _unlocked() || !mounted) return;
     final s = S.of(context);
     // «Сначала поговорить» — только при одном звонке: звонков не бывает больше двух.
     final canConsult = ref.read(otherCallProvider) == null;
@@ -70,6 +102,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       ),
     );
     if (picked == null || picked.number.isEmpty || !mounted) return;
+    if (!await _unlocked() || !mounted) return;
     // Выбор сделан — второй ряд под «Ещё» (откуда открывали перевод) сворачиваем: при консультации появится
     // строка удержания, и на маленьком экране ей нужно это место.
     setState(() => _more = false);
@@ -190,7 +223,7 @@ class _CallScreenState extends ConsumerState<CallScreen> {
       // первым делом убираем аватар (кнопки, и особенно «Завершить», должны остаться на экране). Там же кнопкам
       // строки удержания нельзя переходить во второй ряд: не поместятся с подписями — останутся значки. С клавишами
       // донабора на невысоком экране просвет над строкой отдаём клавишам.
-      second: SecondCallBar(palette: c, roomy: !short, gap: _keypad && short ? 0 : 10),
+      second: SecondCallBar(palette: c, unlocked: _unlocked, roomy: !short, gap: _keypad && short ? 0 : 10),
       pad: _pad(call, c),
       // Подпись «Микрофон» не говорит, включён ли он, — озвучке экрана называем само состояние.
       mic: action(

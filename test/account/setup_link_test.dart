@@ -20,10 +20,15 @@ import '../support/pump_app.dart';
 /// Текст в поле формы входа.
 String _field(WidgetTester tester, String key) => tester.widget<TextFormField>(find.byKey(Key(key))).controller!.text;
 
+/// Что приложение записало в буфер обмена (см. [_mockClipboard]).
+final _clipboardWrites = <String>[];
+
 /// Подменяет буфер обмена: Clipboard.getData вернёт [text] (null — буфер пуст).
 void _mockClipboard(WidgetTester tester, String? text) {
+  _clipboardWrites.clear();
   tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
     if (call.method == 'Clipboard.getData') return text == null ? null : {'text': text};
+    if (call.method == 'Clipboard.setData') _clipboardWrites.add((call.arguments as Map)['text'] as String);
     return null;
   });
   addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
@@ -117,6 +122,24 @@ void main() {
       expect(parseSetupLink('просто текст'), isNull);
     });
 
+    test('адрес, который показывает одно имя сервера, а ведёт на другое, отвергается', () {
+      for (final server in [
+        'wss://pbx.example.com@evil.test/ws',
+        r'wss://pbx.example.com\@evil.test/ws',
+        r'pbx.example.com\evil.test',
+        'pbx.example.com@evil.test',
+        'pbx.example.com:443@evil.test',
+        'wss://evil.test?pbx.example.com/ws',
+        'wss://evil.test#pbx.example.com',
+        'wss://user:pass@evil.test/ws',
+        'wss://pbx%2eexample.com/ws',
+        'wss://рbx.example.com/ws', // первая буква — русская
+      ]) {
+        final raw = 'sado://login?server=${Uri.encodeComponent(server)}&number=1';
+        expect(parseSetupLink(raw), isNull, reason: server);
+      }
+    });
+
     test('сервер с другой схемой отвергается', () {
       for (final server in [
         'http://pbx.test',
@@ -180,6 +203,75 @@ void main() {
     expect(containerOf(tester).read(setupRequestProvider), isNull);
   });
 
+  testWidgets('после ссылки видно, куда приложение подключится на самом деле', (tester) async {
+    final keeper = (await pumpApp(tester, saved: {'lang': 'ru'})).keeper;
+    String? host() {
+      final found = find.byKey(const Key('login.fromLink.host'));
+      return found.evaluate().isEmpty ? null : tester.widget<Text>(found).data;
+    }
+
+    final long = 'pbx.example.com.${'a' * 60}.evil.test';
+    keeper.onSetupRequest.emit(
+      'sado://login?server=${Uri.encodeComponent('wss://$long:8089/pbx.example.com/ws')}&number=1',
+    );
+    await tester.pumpAndSettle();
+    expect(host(), 'Сервер: $long:8089');
+
+    // Адрес поправили руками — подпись говорит уже о новом, а о негодном не говорит ничего.
+    await tester.enterText(find.byKey(const Key('login.server')), 'pbx.test');
+    await tester.pump();
+    expect(host(), 'Сервер: pbx.test');
+    await tester.enterText(find.byKey(const Key('login.server')), 'pbx.test@evil.test');
+    await tester.pump();
+    expect(host(), isNull);
+  });
+
+  testWidgets('негодный адрес, набранный руками, не принимается', (tester) async {
+    await pumpApp(tester, saved: {'lang': 'ru'});
+    await tester.enterText(find.byKey(const Key('login.server')), r'pbx.example.com\@evil.test');
+    await tester.enterText(find.byKey(const Key('login.number')), '1003');
+    await tester.enterText(find.byKey(const Key('login.password')), 'x');
+    await tester.tap(find.byKey(const Key('login.submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('Неверный адрес сервера'), findsOneWidget);
+    expect(containerOf(tester).read(sessionProvider), isNull);
+
+    // Схема большими буквами — тот же адрес: дальше он идёт строчными.
+    await tester.enterText(find.byKey(const Key('login.server')), ' WSS://pbx.test/ws ');
+    await tester.tap(find.byKey(const Key('login.submit')));
+    await tester.pumpAndSettle();
+    expect(containerOf(tester).read(sessionProvider)?.server, 'wss://pbx.test/ws');
+  });
+
+  testWidgets('открытый пароль прячется, когда приложение свернули, и не попадает на снимки экрана', (tester) async {
+    final keeper = (await pumpApp(tester, saved: {'lang': 'ru'})).keeper;
+    Iterable<String> asked() => keeper.log.where((e) => e.startsWith('capture hidden'));
+    bool hidden() => tester
+        .widget<EditableText>(
+          find.descendant(of: find.byKey(const Key('login.password')), matching: find.byType(EditableText)),
+        )
+        .obscureText;
+    final eye = find.descendant(of: find.byKey(const Key('login.password')), matching: find.byType(IconButton));
+    expect(asked(), isEmpty);
+    await tester.tap(eye);
+    await tester.pump();
+    expect(hidden(), isFalse);
+    expect(asked(), ['capture hidden: true']);
+
+    for (final state in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    expect(hidden(), isTrue);
+    expect(asked(), ['capture hidden: true'], reason: 'пока окно не вернулось, защиту не снимаем');
+    for (final state in [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+    expect(hidden(), isTrue);
+    expect(asked(), ['capture hidden: true', 'capture hidden: false']);
+  });
+
   testWidgets('ссылка при открытом экране входа заполняет форму', (tester) async {
     final keeper = (await pumpApp(tester, saved: {'lang': 'ru'})).keeper;
     expect(find.byKey(const Key('login.fromLink')), findsNothing);
@@ -201,6 +293,14 @@ void main() {
     keeper.onSetupRequest.emit('sado://login?server=pbx.test&number=1005');
     await tester.pumpAndSettle();
     final text = tester.widget<Text>(find.byKey(const Key('login.fromLink'))).data!;
+    // Вместе с просьбой проверить адрес звучит и само имя сервера.
+    expect(
+      tester.getSemantics(find.byKey(const Key('login.fromLink'))),
+      isSemantics(label: 'Сервер: pbx.test\n$text', isLiveRegion: true),
+    );
+    // Адрес правят — прежнее имя сервера подсказка больше не называет.
+    await tester.enterText(find.byKey(const Key('login.server')), 'pbx2.test');
+    await tester.pump();
     expect(tester.getSemantics(find.byKey(const Key('login.fromLink'))), isSemantics(label: text, isLiveRegion: true));
   });
 
@@ -401,6 +501,17 @@ void main() {
     expect(_field(tester, 'login.password'), 'secret');
     expect(find.byKey(const Key('login.fromLink')), findsOneWidget);
     expect(containerOf(tester).read(sessionProvider), isNull);
+    expect(_clipboardWrites, [''], reason: 'в ссылке был пароль — в буфере обмена ему не место');
+  });
+
+  testWidgets('ссылка без пароля остаётся в буфере обмена: прятать в ней нечего', (tester) async {
+    await pumpApp(tester, saved: {'lang': 'ru'});
+    _mockClipboard(tester, 'sado://login?server=pbx.test&number=1006');
+    await tester.ensureVisible(find.byKey(const Key('login.paste')));
+    await tester.tap(find.byKey(const Key('login.paste')));
+    await tester.pumpAndSettle();
+    expect(_field(tester, 'login.server'), 'pbx.test');
+    expect(_clipboardWrites, isEmpty);
   });
 
   testWidgets('в буфере обмена не ссылка — сообщение, поля не тронуты', (tester) async {
@@ -410,6 +521,7 @@ void main() {
     await tester.tap(find.byKey(const Key('login.paste')));
     await tester.pumpAndSettle();
     expect(find.text('В буфере обмена нет ссылки настройки'), findsOneWidget);
+    expect(_clipboardWrites, isEmpty, reason: 'чужое в буфере не трогаем');
     expect(_field(tester, 'login.server'), '');
     expect(find.byKey(const Key('login.fromLink')), findsNothing);
   });

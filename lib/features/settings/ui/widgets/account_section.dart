@@ -4,12 +4,16 @@ import 'package:material_ui/material_ui.dart';
 import '../../../../core/diagnostics/diagnostics_log_provider.dart';
 import '../../../../core/l10n/strings.dart';
 import '../../../../core/models/account.dart';
+import '../../../../core/settings/settings_controller.dart';
+import '../../../../core/storage/prefs_provider.dart';
 import '../../../../core/theme/sado_icons.dart';
 import '../../../../core/theme/sado_style.dart';
 import '../../../../core/widgets/avatar.dart';
 import '../../../../core/widgets/list_group.dart';
 import '../../../../core/widgets/section_label.dart';
 import '../../../../session/session_controller.dart';
+import '../../../contacts/state/contacts_controller.dart';
+import 'sign_out_sheet.dart';
 
 /// Раздел настроек «Учётная запись»: номер, сервер и кнопка «Выйти».
 class AccountSection extends ConsumerStatefulWidget {
@@ -28,12 +32,29 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
   /// (выход просит не только эта кнопка), а второе нажатие получит тот выход, что уже идёт.
   bool _leaving = false;
 
-  Future<void> _signOut() async {
+  /// Свои контакты выход сам не стирает (человек мог просто сменить АТС), но и молча их не оставляет: телефон бывает
+  /// общим. Поэтому, если они есть, сначала спрашиваем.
+  Future<void> _askAndSignOut() async {
+    if (!ref.read(contactsProvider.notifier).hasOwn) return _signOut(eraseContacts: false);
+    final erase = await askAboutContacts(context);
+    if (erase == null || !mounted) return;
+    await _signOut(eraseContacts: erase);
+  }
+
+  Future<void> _signOut({required bool eraseContacts}) async {
     setState(() => _leaving = true);
-    // Журнал берём до ожидания: после выхода этого экрана (и ref) может уже не быть.
+    // Всё нужное берём до ожидания: после выхода этого экрана (и ref) может уже не быть.
     final log = ref.read(diagnosticsLogProvider);
+    final prefs = ref.read(prefsProvider);
+    final settings = ref.read(settingsProvider.notifier);
     try {
       await ref.read(sessionProvider.notifier).signOut();
+      // Контакты — после выхода: сорвись он, человек остался бы в своей учётной записи, но уже без них.
+      if (eraseContacts) {
+        await ContactsController.eraseStored(prefs);
+        // И контакты телефона следующему вошедшему сами не покажутся.
+        settings.setPhoneContacts(false);
+      }
       // После удачного выхода этот экран сменяется экраном входа — возвращать кнопку уже некому.
     } catch (e, stack) {
       log.error('AccountSection.signOut', e, stack: stack, text: 'выход не удался');
@@ -80,7 +101,7 @@ class _AccountSectionState extends ConsumerState<AccountSection> {
                   ),
                   TextButton(
                     key: const Key('settings.signOut'),
-                    onPressed: _leaving ? null : _signOut,
+                    onPressed: _leaving ? null : _askAndSignOut,
                     style: TextButton.styleFrom(foregroundColor: p.danger),
                     // Пока идёт выход, вместо слова — кружок ожидания. Слово остаётся на месте невидимым,
                     // чтобы кнопка не меняла ширину, но не озвучивается: «Выйти» говорит кружок, иначе прозвучало

@@ -53,6 +53,7 @@ object SadoEngine {
         ch.setMethodCallHandler { call, result -> handle(app, call, result) }
         channel = ch
         PhoneContacts.register(app, engine.dartExecutor.binaryMessenger)
+        Push.resume(app)
         return engine
     }
 
@@ -82,6 +83,16 @@ object SadoEngine {
         send("setupRequest", link)
     }
 
+    /** Просьба показать историю (нажали на уведомление о пропущенном), которую Dart ещё не забрал (как [pendingDial]). */
+    @Volatile
+    private var pendingHistory = false
+
+    /** Запоминает просьбу показать историю и сразу сообщает Dart. */
+    fun requestHistory() {
+        pendingHistory = true
+        send("historyRequest")
+    }
+
     /** Когда пришёл push «проснись» (время по часам работы телефона); 0 — не приходил. */
     @Volatile
     private var pushWokeAt = 0L
@@ -93,7 +104,7 @@ object SadoEngine {
      */
     fun pushWake(app: Context) {
         pushWokeAt = android.os.SystemClock.elapsedRealtime()
-        CallService.start(app, CallService.MODE_STANDBY, title = "SADO", text = "")
+        CallService.wake(app)
         send("pushWake")
     }
 
@@ -110,7 +121,7 @@ object SadoEngine {
             if (running) {
                 channel?.invokeMethod("pushToken", null)
             } else {
-                CallService.start(app, CallService.MODE_STANDBY, title = "SADO", text = "")
+                CallService.wake(app)
             }
         }
     }
@@ -126,6 +137,7 @@ object SadoEngine {
                 // Спрашиваем разрешение на уведомления сразу, как только приложение вышло на связь: мелодия
                 // и показ входящего идут через уведомление, и без разрешения первый же звонок был бы беззвучным.
                 activity?.get()?.askForNotifications()
+                if (call.method == "ring") MainActivity.ringStarted()
                 CallService.start(
                     app,
                     mode = call.method,
@@ -155,7 +167,22 @@ object SadoEngine {
                 result.success(null)
             }
             "lockScreen" -> {
-                activity?.get()?.setOverLockScreen(call.arguments as? Boolean ?: false)
+                val on = call.arguments as? Boolean ?: false
+                activity?.get()?.setOverLockScreen(on)
+                // Звонок закончился, и его экран больше не закрывает историю: видит ли человек окно, сообщаем заново.
+                if (!on) MainActivity.reportSeen(app)
+                result.success(null)
+            }
+            "unlock" -> {
+                val window = activity?.get()
+                if (window == null) result.success(false) else window.unlock { result.success(it) }
+            }
+            "hideFromCapture" -> {
+                activity?.get()?.hideFromCapture(call.arguments as? Boolean ?: false)
+                result.success(null)
+            }
+            "guardTouches" -> {
+                MainActivity.guardTouches = call.arguments as? Boolean ?: false
                 result.success(null)
             }
             "ringSettings" -> result.success(IncomingRing.state(app))
@@ -191,10 +218,20 @@ object SadoEngine {
                 pendingDial = null
                 result.success(number)
             }
+            "takePendingHistory" -> {
+                val asked = pendingHistory
+                pendingHistory = false
+                result.success(asked)
+            }
             "takePendingSetup" -> {
                 val link = pendingSetup
                 pendingSetup = null
                 result.success(link)
+            }
+            "pushAvailable" -> result.success(Push.available(app))
+            "pushStop" -> {
+                Push.stop(app)
+                result.success(null)
             }
             "pushInfo" -> Push.info(app) { info -> main.post { result.success(info) } }
             "takePushWake" -> {
@@ -232,10 +269,8 @@ object SadoEngine {
                 result.success(null)
             }
             "openUrl" -> {
-                // Открываем только страницы своего репозитория: адрес пришёл из ответа сервера,
-                // и подменённая ссылка не должна увести человека на чужой сайт.
                 val url = call.arguments as? String ?: ""
-                if (url.startsWith("https://github.com/dark-knight-soul/sado-softphone/")) {
+                if (CallServiceRules.mayOpen(url)) {
                     try {
                         app.startActivity(
                             Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),

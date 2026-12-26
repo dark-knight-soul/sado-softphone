@@ -335,6 +335,22 @@ Kaynak kodu, kurulum kılavuzu ve sorun bildirimi: %s''' % LINK,
 
 # Что нового по версиям: код версии — это versionCode APK для arm64 (2000 + номер сборки из pubspec.yaml).
 CHANGELOGS = {
+    '2010': {
+        'en-US': '''• The incoming call screen now opens on a locked phone on earlier Android versions too
+• After a restart or an update SADO comes back online by itself, with no white screen
+• Merge and Transfer no longer drop the call when the PBX hangs up early
+• Losing the network during a consultation no longer ends both calls
+• A call missed while the phone is locked leaves a notification and a dot in the bottom bar
+• The camera no longer turns on by itself
+• Better screen reader support, security fixes''',
+        'ru-RU': '''• Экран входящего открывается на заблокированном телефоне и на прежних версиях Android
+• После перезагрузки и обновления SADO сам выходит на связь, белого экрана больше нет
+• «Объединить» и «Соединить» больше не срываются, когда АТС кладёт трубку раньше
+• Обрыв сети во время консультации больше не завершает оба разговора
+• О пропущенном на заблокированном телефоне напоминают уведомление и точка в нижнем меню
+• Камера больше не включается сама
+• Лучше озвучка, закрыты слабые места в безопасности''',
+    },
     '2009': {
         'en-US': '''• Experimental "System calls" mode (Settings, off by default): Android is told about SADO calls, so headset buttons, cars and watches can answer and hang up, and a mobile call puts the SADO call on hold
 The mode has not been tried on a phone yet — switch it off if the sound misbehaves. With the mode off nothing changes''',

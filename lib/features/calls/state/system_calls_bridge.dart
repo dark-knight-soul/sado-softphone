@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/l10n/current_strings.dart';
 import '../../../core/settings/settings_controller.dart';
 import '../../../platform/phone_call_system.dart';
 import '../../../session/account_phone.dart';
@@ -9,7 +10,9 @@ import '../../../session/engine_provider.dart';
 import '../../../session/session_controller.dart';
 import '../../../sip/call_engine.dart';
 import '../../../sip/models/call_info.dart';
+import '../../contacts/state/contact_names.dart';
 import 'call_controller.dart';
+import 'caller_title.dart';
 import 'declined_calls_controller.dart';
 import 'live_calls_controller.dart';
 import 'other_call_controller.dart';
@@ -60,7 +63,11 @@ class _SystemCallsBridge {
         // Режим выключен — новых звонков системе не сообщаем; уже сообщённые доводим до конца.
         if (!enabled) continue;
         known = _reported[call.id] = _Reported(call.incoming);
-        unawaited(_system.systemCallStart(id: call.id, number: call.number, name: call.name, incoming: call.incoming));
+        // Система (часы, машина) может показать одно имя без номера — поэтому и ей имя звонящего отдаём вместе с ним.
+        final name = call.name == null
+            ? null
+            : callerTitle(_ref.read(contactNamesProvider), currentStrings(_ref), call);
+        unawaited(_system.systemCallStart(id: call.id, number: call.number, name: name, incoming: call.incoming));
       }
       final held = call.phase == CallPhase.active ? call.held : null;
       if (held != null && held != known.held) {
@@ -81,7 +88,8 @@ class _SystemCallsBridge {
     return _ref.read(declinedCallsProvider).contains(id) ? SystemCallEnd.rejected : SystemCallEnd.missed;
   }
 
-  /// Команда системы для звонка [id]. Выполняем её теми же действиями, что и кнопки на экране.
+  /// Команда системы для звонка [id]. Выполняем её теми же действиями, что и кнопки на экране, — только на видеозвонок
+  /// отвечаем с выключенной камерой ([CallController.acceptUnseen]).
   void command(int id, SystemCallAction action) {
     final call = _ref.read(callProvider);
     final other = _ref.read(otherCallProvider);
@@ -91,7 +99,7 @@ class _SystemCallsBridge {
     switch (action) {
       case SystemCallAction.answer:
         if (current && call.phase == CallPhase.incoming) {
-          calls.accept();
+          calls.acceptUnseen();
         } else if (second && other.phase == CallPhase.incoming) {
           calls.acceptOther();
         }

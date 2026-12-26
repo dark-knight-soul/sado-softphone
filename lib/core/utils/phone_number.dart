@@ -9,6 +9,18 @@ String normalizeNumber(String number) {
   return t.startsWith('+') ? '+$kept' : kept;
 }
 
+/// Номер из контактов для сравнения ([normalizeNumber]). На АТС бывают и имена вместо номеров («reception», «sales-2»):
+/// их сравниваем целиком, иначе «sales-2» сошёл бы за сотрудника «2».
+String contactKey(String number) =>
+    RegExp(r'\p{L}', unicode: true).hasMatch(number) ? number.trim() : normalizeNumber(number);
+
+/// То же для номера, который прислал звонящий: его не чистим вовсе. Иначе учётная запись «x1003», «1-003» или «(1003)»
+/// показалась бы под именем сотрудника 1003. Настоящие номера АТС и так присылает слитно.
+String callerKey(String number) => number.trim();
+
+/// Есть ли в номере звёздочка или решётка — так пишут служебные коды АТС («*72…» — переадресация).
+bool hasServiceCode(String number) => number.contains(RegExp('[*#]'));
+
 /// Только цифры — чтобы искать номер по части: «901234567» находится в «+998 90 123-45-67».
 /// Плюс здесь не нужен: для поиска «содержит» он только мешал бы (в середине номера плюса нет).
 String digitsOf(String text) => text.replaceAll(RegExp(r'\D'), '');

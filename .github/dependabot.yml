@@ -8,3 +8,6 @@ updates:
     directory: /
     schedule:
       interval: monthly
+    # Свежий выпуск ждём неделю: подменённые версии обычно находят и убирают за первые дни.
+    cooldown:
+      default-days: 7

@@ -33,6 +33,16 @@ String _contacts() => jsonEncode([
 ]);
 
 void main() {
+  test('подозрительно большое или нарочно запутанное уведомление приложение не подвешивает', () {
+    // Раньше на 64 КБ таких «<note» уходило около шести секунд.
+    final evil = '<basic>open</basic>${'<note' * 3200}';
+    expect(evil.length, lessThan(maxPidfLength));
+    final watch = Stopwatch()..start();
+    expect(presenceFromPidf(evil), Presence.free);
+    expect(presenceFromPidf('<basic>open</basic>${'<note' * 200000}'), isNull, reason: 'такое большое не разбираем');
+    expect(watch.elapsedMilliseconds, lessThan(200));
+  });
+
   test('разбор статуса: свободен, говорит, не в сети', () {
     expect(presenceFromPidf(_asterisk('Ready', 'open')), Presence.free);
     expect(presenceFromPidf(_asterisk('On the phone', 'open')), Presence.busy);

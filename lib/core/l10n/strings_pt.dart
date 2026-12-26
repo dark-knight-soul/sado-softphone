@@ -400,6 +400,21 @@ class _Pt extends S {
   @override
   String get micMuted => "Microfone desligado";
   @override
+  String get badServer => 'Endereço do servidor inválido';
+  @override
+  String get unlockFirst => 'Primeiro desbloqueie o telefone';
+  @override
+  String get coveredByOtherApp => 'Outro aplicativo está cobrindo o SADO. Feche-o e toque novamente';
+  @override
+  String get signOutContacts => 'Excluir os contatos?';
+  @override
+  String get signOutContactsNote =>
+      'Os contatos salvos no SADO continuarão neste celular. Quem entrar depois vai vê-los.';
+  @override
+  String get signOutErase => 'Excluir e sair';
+  @override
+  String get signOutKeep => 'Manter e sair';
+  @override
   String get signOutFailed => "Não foi possível sair. Tente novamente";
 
   @override

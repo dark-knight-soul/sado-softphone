@@ -44,7 +44,7 @@ class CallController extends Notifier<CallInfo?> {
   void dial(String number, {String? name, bool video = false}) {
     if (number.isEmpty) return;
     _lastDialed = number;
-    _engine?.dial(number, video: video, name: name ?? ref.read(contactNamesProvider).nameOf(number));
+    _engine?.dial(number, video: video, name: name ?? ref.read(contactNamesProvider).nameOf(number, dialed: true));
   }
 
   /// Последний набранный номер — для повтора кнопкой вызова при пустом поле.
@@ -65,6 +65,13 @@ class CallController extends Notifier<CallInfo?> {
   }
 
   void accept() => _engine?.accept();
+
+  /// Ответить, не показывая себя: видеозвонок принимается с выключенной камерой, включить её можно на экране.
+  /// Так отвечает кнопка гарнитуры, машина или часы — человек при этом телефона может и не видеть.
+  void acceptUnseen() {
+    if (state?.video ?? false) _engine?.setCamera(false);
+    _engine?.accept();
+  }
 
   /// Завершить текущий звонок. Входящий, на который не ответили, этим отклоняется: в истории он пропущенный,
   /// но без уведомления — человек отклонил его сам ([declinedCallsProvider]).
@@ -91,7 +98,7 @@ class CallController extends Notifier<CallInfo?> {
   /// «Сначала поговорить»: текущий разговор — на удержание, звоним на [number]. Потом [connectCalls] соединит их.
   void consult(String number) {
     if (number.isEmpty) return;
-    _engine?.consult(number, name: ref.read(contactNamesProvider).nameOf(number));
+    _engine?.consult(number, name: ref.read(contactNamesProvider).nameOf(number, dialed: true));
   }
 
   /// Соединить текущего собеседника с удержанным; оба звонка уходят с телефона.

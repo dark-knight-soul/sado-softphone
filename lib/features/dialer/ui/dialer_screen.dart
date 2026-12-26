@@ -10,11 +10,13 @@ import '../../../core/theme/sado_style.dart';
 import '../../../core/utils/phone_number.dart';
 import '../../../core/widgets/call_button.dart';
 import '../../../core/widgets/dial_key_grid.dart';
+import '../../../platform/phone_window_provider.dart';
 import '../../calls/state/call_controller.dart';
 import '../../calls/state/pbx_features_controller.dart';
 import '../../contacts/state/contact_names.dart';
 import '../../contacts/ui/contact_form.dart';
 import '../state/dial_request_controller.dart';
+import '../state/dialed_from_link_controller.dart';
 import 'widgets/dialer_layouts.dart';
 import 'widgets/dialer_parts.dart';
 import 'widgets/link_status_line.dart';
@@ -32,10 +34,16 @@ class DialerScreen extends ConsumerStatefulWidget {
 
 class _DialerScreenState extends ConsumerState<DialerScreen> {
   String _number = '';
+  late final VoidCallback _stopListening;
 
   @override
   void initState() {
     super.initState();
+    // Касание не принято из-за чужого окна, а в поле номер из ссылки — убираем его. Иначе на старом Android
+    // с «ночным фильтром» после такой ссылки не нажималось бы ничего, даже «Стереть».
+    _stopListening = ref.read(phoneWindowProvider).onCoveredTouch.listen((_) {
+      if (ref.read(dialedFromLinkProvider)) _setNumber('');
+    });
     // Номер из ссылки tel:/sip: заменяет то, что набрано. Звонок не начинаем — человек нажмёт сам.
     // fireImmediately: запрос мог прийти раньше, чем экран построился.
     ref.listenManual(dialRequestProvider, (_, next) {
@@ -44,33 +52,47 @@ class _DialerScreenState extends ConsumerState<DialerScreen> {
       // Забываем запрос после кадра: оболочка с вкладками тоже его читает, и стирать его посреди рассылки нельзя.
       unawaited(
         Future.microtask(() {
-          if (mounted) ref.read(dialRequestProvider.notifier).clear();
+          if (!mounted) return;
+          ref.read(dialedFromLinkProvider.notifier).set(true);
+          ref.read(dialRequestProvider.notifier).clear();
         }),
       );
     }, fireImmediately: true);
   }
 
+  @override
+  void dispose() {
+    _stopListening();
+    super.dispose();
+  }
+
+  /// Номер поменял или набрал сам человек — он больше не «из ссылки».
+  void _setNumber(String number) {
+    setState(() => _number = number);
+    ref.read(dialedFromLinkProvider.notifier).set(false);
+  }
+
   void _press(String key) {
     if (_number.length >= maxNumberLength) return;
-    setState(() => _number += key);
+    _setNumber(_number + key);
   }
 
   void _backspace() {
     if (_number.isEmpty) return;
     unawaited(HapticFeedback.selectionClick());
-    setState(() => _number = _number.substring(0, _number.length - 1));
+    _setNumber(_number.substring(0, _number.length - 1));
   }
 
   void _clear() {
     if (_number.isEmpty) return;
     unawaited(HapticFeedback.mediumImpact());
-    setState(() => _number = '');
+    _setNumber('');
   }
 
   void _videoCall() {
     if (_number.isEmpty) return;
     ref.read(callProvider.notifier).dial(_number, video: true);
-    setState(() => _number = '');
+    _setNumber('');
   }
 
   void _call() {
@@ -80,12 +102,12 @@ class _DialerScreenState extends ConsumerState<DialerScreen> {
       final last = ref.read(callProvider.notifier).lastDialed;
       if (last == null) return;
       unawaited(HapticFeedback.selectionClick());
-      setState(() => _number = last);
+      _setNumber(last);
       return;
     }
     ref.read(callProvider.notifier).dial(_number);
     // Как в обычном телефоне: после вызова поле пустое. Вернуть номер можно кнопкой вызова (повтор).
-    setState(() => _number = '');
+    _setNumber('');
   }
 
   @override
@@ -109,7 +131,7 @@ class _DialerScreenState extends ConsumerState<DialerScreen> {
     final known =
         !style.numberInSheet ||
         empty ||
-        ref.watch(contactNamesProvider.select((names) => names.nameOf(_number) != null));
+        ref.watch(contactNamesProvider.select((names) => names.nameOf(_number, dialed: true) != null));
 
     // Размер клавиш зависит от места, которое досталось экрану, — поэтому LayoutBuilder.
     return LayoutBuilder(

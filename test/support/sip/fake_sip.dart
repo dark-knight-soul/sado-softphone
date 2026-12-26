@@ -38,9 +38,12 @@ import 'package:flutter_webrtc/flutter_webrtc.dart' as rtc;
 import 'package:sip_ua/sip_ua.dart' as sip;
 // Внутренние типы sip_ua: без них не подделать сессию звонка и ход перевода. Версия пакета закреплена.
 // ignore: implementation_imports
-import 'package:sip_ua/src/event_manager/event_manager.dart' show EventManager;
+import 'package:sip_ua/src/event_manager/event_manager.dart'
+    show EventCallEnded, EventCallFailed, EventManager, EventStream;
 // ignore: implementation_imports
 import 'package:sip_ua/src/event_manager/events.dart' show ErrorCause, EventType;
+// ignore: implementation_imports
+import 'package:sip_ua/src/event_manager/internal_events.dart' show EventPeerConnection;
 // ignore: implementation_imports
 import 'package:sip_ua/src/event_manager/refer_events.dart';
 // ignore: implementation_imports
@@ -49,6 +52,10 @@ import 'package:sip_ua/src/name_addr_header.dart' show NameAddrHeader;
 import 'package:sip_ua/src/rtc_session.dart' show RTCSession;
 // ignore: implementation_imports
 import 'package:sip_ua/src/rtc_session/refer_subscriber.dart' show ReferSubscriber;
+// ignore: implementation_imports
+import 'package:sip_ua/src/socket_transport.dart' show SocketTransport;
+// ignore: implementation_imports
+import 'package:sip_ua/src/ua.dart' show UA;
 
 /// Один вызов, который движок попросил начать у библиотеки.
 class FakeDial {
@@ -288,6 +295,7 @@ class FakeHelper extends Fake implements sip.SIPUAHelper {
     call.state = state;
     if (state == sip.CallStateEnum.ACCEPTED || state == sip.CallStateEnum.CONFIRMED) call.session.established = true;
     if (state == sip.CallStateEnum.FAILED || state == sip.CallStateEnum.ENDED) call.session.ended = true;
+    call.session._over();
     // Вызов по REFER от АТС: библиотека пересылает ей ход вызова (rtc_session.dart, _receiveRefer(): обработчики
     // EventCallProgress, EventCallAccepted и EventFailedUnderScore; последний — раньше события FAILED, см. _failed()).
     final notifier = call.referNotifier;
@@ -315,6 +323,14 @@ class FakeHelper extends Fake implements sip.SIPUAHelper {
     calls.add(call);
     callEvent(call, sip.CallStateEnum.CALL_INITIATION);
     return call;
+  }
+
+  /// Нам звонят, а номер звонка (id) тот же, что у идущего [call].
+  FakeCall incomingTwin(FakeCall call) {
+    final twin = FakeCall(this, call.id, sip.Direction.incoming, call.number);
+    calls.add(twin);
+    callEvent(twin, sip.CallStateEnum.CALL_INITIATION);
+    return twin;
   }
 
   /// Библиотека создала исходящий вызов по просьбе [dial] (по умолчанию — по последней).
@@ -421,30 +437,6 @@ class FakeHelper extends Fake implements sip.SIPUAHelper {
         cause: ErrorCause(cause: 'Connection Error', status_code: 500, reason_phrase: 'Transport Error'),
       );
     }
-  }
-
-  /// АТС прислала повторное согласование (re-INVITE, а при [update] — UPDATE), в описании которого есть видеочасть.
-  /// Как в sip_ua (rtc_session.dart, _processInDialogSdpOffer()): библиотека, никого не спрашивая, открывает камеру
-  /// и дописывает её дорожку в наш поток (`_localMediaStream?.addTrack(track)`), применяет удержание собеседника
-  /// ([hold]: в описании «только от них» или «никуда»), и только потом присылает событие о повторном согласовании
-  /// (для UPDATE его нет вовсе). О потоке она сообщает ещё позже — через 0,1 с (sip_ua_helper.dart, обработчик
-  /// EventStream); при [announce] = false тест присылает это событие сам ([localStream]).
-  /// Возвращает дорожку камеры, которую открыла библиотека.
-  FakeTrack reofferWithVideo(
-    FakeCall call, {
-    bool hold = false,
-    bool update = false,
-    bool announce = true,
-    sip.ReInvite? event,
-  }) {
-    final session = call.session;
-    final stream = session.localStream!;
-    final track = FakeTrack('video', 'library-camera-${++_nextId}');
-    unawaited(stream.addTrack(track));
-    session.remoteHold(hold);
-    if (!update) reinvite(event ?? sip.ReInvite(accept: (_) async => true));
-    if (announce) callEvent(call, sip.CallStateEnum.STREAM, originator: sip.Originator.local, stream: stream);
-    return track;
   }
 }
 
@@ -565,14 +557,65 @@ class FakeCall extends Fake implements sip.Call {
   }
 }
 
+class _FakeUa extends Fake implements UA {
+  @override
+  SocketTransport? get socketTransport => null;
+
+  @override
+  void destroyRTCSession(RTCSession session) {}
+}
+
 /// Подделка сессии звонка (RTCSession): удержание, завершение, перевод.
 class FakeSession extends Fake implements RTCSession {
   FakeSession(this._call);
 
   final FakeCall _call;
 
+  /// Приём запросов АТС внутри звонка. Движок ставит сюда свою проверку (keepCameraOurs); что из этого выходит
+  /// с настоящей библиотекой, проверяет sip_reoffer_test.dart.
+  @override
+  dynamic Function(sip.IncomingRequest) receiveRequest = (_) {};
+
   /// Сессия завершена.
   bool ended = false;
+
+  final _onStream = <void Function(EventStream)>[];
+  final _onOver = <void Function()>[];
+
+  /// Движок слушает у самой сессии наш поток и конец звонка (SipMedia).
+  @override
+  void on<T extends EventType>(T eventType, void Function(T event) listener) {
+    if (eventType is EventStream) {
+      _onStream.add((event) => listener(event as T));
+    } else if (eventType is EventCallFailed || eventType is EventCallEnded) {
+      final over = eventType is EventCallFailed ? sip.CallStateEnum.FAILED : sip.CallStateEnum.ENDED;
+      _onOver.add(() {
+        if (_call.state == over) listener(eventType);
+      });
+    } else if (eventType is EventPeerConnection) {
+      // У подделки соединение есть с самого начала. Как закрывается созданное поздно, проверяет sip_broken_answer_test.dart.
+    } else {
+      throw UnimplementedError('подделка не знает события $T');
+    }
+  }
+
+  /// Библиотека сообщила о конце звонка ([FakeHelper.callEvent]).
+  void _over() {
+    for (final listener in [..._onOver]) {
+      listener();
+    }
+  }
+
+  /// Сырых сообщений АТС у подделки нет: с ними движок проверяют на настоящей библиотеке (sip_broken_answer_test.dart).
+  @override
+  UA get ua => _FakeUa();
+
+  /// Телефон отдал библиотеке поток. Как в sip_ua, событие приходит сразу, до проверки «не закончился ли звонок».
+  void streamOpened(rtc.MediaStream stream, {sip.Originator originator = sip.Originator.local}) {
+    for (final listener in [..._onStream]) {
+      listener(EventStream(originator: originator, stream: stream));
+    }
+  }
 
   /// Разговор соединён (на звонок ответили): с этого момента завершение — это «конец связи» (BYE).
   bool established = false;

@@ -6,6 +6,7 @@ import '../../../core/models/history_entry.dart';
 import '../../../core/theme/sado_icons.dart';
 import '../../../core/theme/sado_style.dart';
 import '../../../core/utils/formatting.dart';
+import '../../../core/utils/phone_number.dart';
 import '../../../core/widgets/avatar.dart';
 import '../../../core/widgets/list_group.dart';
 import '../../../core/widgets/screen_title.dart';
@@ -16,11 +17,19 @@ import '../state/missed_only_controller.dart';
 
 /// История звонков с фильтром «Все / Пропущенные».
 class HistoryScreen extends ConsumerWidget {
-  const HistoryScreen({super.key, required this.onCall});
+  const HistoryScreen({super.key, required this.onCall, required this.onPrefill});
 
   /// Позвонить на номер из истории. Сам звонок начинает тот, кто показывает экран (главный экран приложения):
   /// история о звонках ничего не знает.
   final void Function(String number, {String? name}) onCall;
+
+  /// Подставить номер в поле набора, не звоня. Так перезваниваем на номер со звёздочкой или решёткой, который прислал
+  /// звонящий: это может быть служебный код АТС («*72…» включает переадресацию), и набирать его одним касанием нельзя.
+  final void Function(String number) onPrefill;
+
+  void _redial(HistoryEntry entry, String? name) => entry.kind != CallKind.outgoing && hasServiceCode(entry.number)
+      ? onPrefill(entry.number)
+      : onCall(entry.number, name: name);
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -73,7 +82,7 @@ class HistoryScreen extends ConsumerWidget {
                         day: item.day,
                         unifiedHome: unifiedHome,
                         // На скрытый номер перезвонить нельзя.
-                        onTap: item.entry.number.isEmpty ? null : () => onCall(item.entry.number, name: item.name),
+                        onTap: item.entry.number.isEmpty ? null : () => _redial(item.entry, item.name),
                         // Долгое нажатие на незнакомый номер — сохранить его в контакты.
                         onLongPress: item.entry.number.isEmpty || item.name != null
                             ? null

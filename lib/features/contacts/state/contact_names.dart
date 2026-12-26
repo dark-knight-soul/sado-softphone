@@ -17,14 +17,14 @@ class ContactNames {
     // Свои контакты, как и контакты телефона, — по номеру без пробелов, скобок и дефисов: человек мог записать
     // «+998 90 123-45-67», а звонок приходит с «+998901234567».
     for (final c in own) {
-      final digits = normalizeNumber(c.number);
-      if (digits.isNotEmpty) _own.putIfAbsent(digits, () => c.name);
+      final key = contactKey(c.number);
+      if (key.isNotEmpty) _own.putIfAbsent(key, () => c.name);
     }
     for (final e in colleagues) {
       _colleagues.putIfAbsent(e.number, () => e.name);
     }
     for (final c in phone) {
-      _phone.putIfAbsent(normalizeNumber(c.number), () => c.name);
+      _phone.putIfAbsent(contactKey(c.number), () => c.name);
     }
   }
 
@@ -42,14 +42,16 @@ class ContactNames {
   /// по цифрам, звёздочке и решётке (плюс в начале значим: «+998…» и «998…» — разные номера, а «*55» и «55» —
   /// тоже разные, см. `normalizeNumber`).
   /// Справочник АТС отдаёт номера в одном виде — его сравниваем буква в букву.
-  String? nameOf(String number) {
+  /// Присланный звонящим номер берём как есть (`callerKey`): он может быть любым, в том числе похожим на чужой.
+  /// [dialed] — номер набрал или выбрал сам человек: пробелы и дефисы в нём ничего не значат.
+  String? nameOf(String number, {bool dialed = false}) {
     if (number.isEmpty) return null;
-    final digits = normalizeNumber(number);
-    final own = digits.isEmpty ? null : _own[digits];
+    final key = dialed ? contactKey(number) : callerKey(number);
+    final own = key.isEmpty ? null : _own[key];
     if (own != null) return own;
     final colleague = _colleagues[number];
     if (colleague != null) return colleague;
-    return digits.isEmpty ? null : _phone[digits];
+    return key.isEmpty ? null : _phone[key];
   }
 }
 
